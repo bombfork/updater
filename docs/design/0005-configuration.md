@@ -23,8 +23,11 @@ Two separate settings, both per packager and per dependency:
 
 - **Pin**: the dependency is frozen. updater does not update it at all,
   neither in the compatible pull request nor through a major pull request.
-- **No major**: updater never opens a major pull request for the dependency.
-  Compatible updates still apply.
+- **No major**: updater never opens a major pull request for the dependency,
+  whatever the major. Compatible updates still apply.
+
+  Majors that exist but are refused this way will be surfaced by another
+  means, which is deliberately not designed yet.
 
 The second one is what a major pull request points to in its description
 (see 0003): it is the way to refuse a major for good.
@@ -52,8 +55,5 @@ packagers:
 ## Open
 
 - The schema, including the key names sketched above.
-- Whether a refused major is refused for every future major or only up to a
-  given one.
-- Whether one repository can hold several instances of the same packager
-  (several Go modules, a Cargo workspace next to a standalone crate) and how
-  the configuration names them.
+- How the configuration names the instances of a packager when a repository
+  holds several (see 0003).
