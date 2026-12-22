@@ -1,0 +1,188 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/bombfork/gh-token-go/ghtoken"
+	"github.com/spf13/cobra"
+
+	"github.com/bombfork/updater/internal/github"
+	"github.com/bombfork/updater/internal/gitrepo"
+	"github.com/bombfork/updater/internal/rolling"
+)
+
+// runWorktree is the local clone as the run command uses it.
+type runWorktree interface {
+	rolling.Worktree
+	Clean(ctx context.Context) (bool, error)
+}
+
+// runEnv is the outside world of the run command.
+type runEnv struct {
+	Worktree runWorktree
+	Sync     *rolling.Sync
+}
+
+// newRunEnv connects to the local clone and to GitHub. Tests replace it.
+var newRunEnv = func(ctx context.Context, root string, dryRun bool) (*runEnv, error) {
+	repo := gitrepo.New(root)
+	owner, name, err := repo.Slug(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("find the GitHub repository: %w", err)
+	}
+	token, err := githubToken(dryRun)
+	if err != nil {
+		return nil, err
+	}
+	host := github.NewRepo(owner, name, token)
+	base, err := host.DefaultBranch(ctx)
+	if err != nil {
+		return nil, err
+	}
+	head, err := repo.Head(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &runEnv{
+		Worktree: repo,
+		Sync:     &rolling.Sync{Host: host, Base: base, BaseSHA: head, DryRun: dryRun},
+	}, nil
+}
+
+// appCredentials are the environment variables of a GitHub App, as read by
+// gh-token-go.
+var appCredentials = []string{"GH_TKN_APP_ID", "GH_TKN_APP_INST_ID", "GH_TKN_APP_PRIVATE_KEY"}
+
+// githubToken resolves the token to talk to GitHub with. Writing requires a
+// GitHub App: only its installation token gets commits signed by GitHub. A
+// dry run only reads and accepts any token.
+func githubToken(dryRun bool) (string, error) {
+	if !dryRun {
+		for _, name := range appCredentials {
+			if os.Getenv(name) == "" {
+				return "", fmt.Errorf("%s is not set: updater commits as a GitHub App, which needs %v; use --dry-run to preview with a personal token", name, appCredentials)
+			}
+		}
+	}
+	provider, err := ghtoken.NewGhTokenProviderDefault()
+	if err != nil {
+		return "", fmt.Errorf("resolve GitHub credentials (GitHub App variables, or GH_TOKEN for a dry run): %w", err)
+	}
+	token, err := provider.GetToken()
+	if err != nil {
+		return "", fmt.Errorf("get a GitHub token: %w", err)
+	}
+	return token, nil
+}
+
+func newRunCommand() *cobra.Command {
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:   "run",
+		Short: "Update dependencies and maintain the pull requests",
+		Long: `Update dependencies and maintain the pull requests.
+
+For each packager instance found in the repository, apply the compatible
+updates and keep one pull request up to date on the branch
+updater/<scope>/compatible:
+
+  - opened when there are updates and no pull request yet,
+  - rebuilt on the checked out commit when the updates or that commit changed,
+  - closed, and its branch removed, when nothing is left to update,
+  - left alone when its branch has commits from someone else.
+
+Commits are created through the GitHub API as a GitHub App, which GitHub
+signs. The credentials come from GH_TKN_APP_ID, GH_TKN_APP_INST_ID and
+GH_TKN_APP_PRIVATE_KEY.
+
+The working tree must be clean. It is used to apply the updates and is put
+back to the checked out commit afterwards.
+
+With --dry-run nothing is written to GitHub and any token allowed to read
+the repository is enough (GH_TOKEN, for instance from "gh auth token").`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			root, err := repoRoot(cmd)
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			env, err := newRunEnv(ctx, root, dryRun)
+			if err != nil {
+				return err
+			}
+			clean, err := env.Worktree.Clean(ctx)
+			if err != nil {
+				return err
+			}
+			if !clean {
+				return errors.New("the working tree is not clean: commit or remove your changes first, updater resets it")
+			}
+
+			out := cmd.OutOrStdout()
+			if dryRun {
+				if _, err := fmt.Fprintln(out, "dry run: nothing is written to GitHub"); err != nil {
+					return err
+				}
+			}
+			outcomes, runErr := rolling.Compatible(ctx, root, packagers(), env.Worktree, env.Sync)
+			for _, outcome := range outcomes {
+				text := describe(outcome, dryRun)
+				// A dry run is the only place to read the message before it is
+				// committed.
+				if dryRun && (outcome.Action == rolling.Created || outcome.Action == rolling.Updated) {
+					text += "\n\n" + outcome.Message
+				}
+				if _, err := fmt.Fprintln(out, text); err != nil {
+					return err
+				}
+			}
+			if runErr == nil && len(outcomes) == 0 {
+				if _, err := fmt.Fprintln(out, "no packager instance found"); err != nil {
+					return err
+				}
+			}
+			return runErr
+		},
+	}
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show what would be done without writing to GitHub")
+	return cmd
+}
+
+// describe is the line reported for one instance.
+func describe(o rolling.InstanceOutcome, dryRun bool) string {
+	scope := o.Instance.Scope()
+	pr := "pull request"
+	if o.Number != 0 {
+		pr = fmt.Sprintf("pull request #%d", o.Number)
+	}
+	did := func(done, would string) string {
+		if dryRun {
+			return would
+		}
+		return done
+	}
+
+	var line string
+	switch o.Action {
+	case rolling.Created:
+		line = fmt.Sprintf("%s: %d changed, %s %s", scope, len(o.Changes), pr, did("opened", "would be opened"))
+	case rolling.Updated:
+		line = fmt.Sprintf("%s: %d changed, %s %s", scope, len(o.Changes), pr, did("updated", "would be updated if it differs"))
+	case rolling.Unchanged:
+		line = fmt.Sprintf("%s: %d changed, %s already up to date", scope, len(o.Changes), pr)
+	case rolling.Closed:
+		line = fmt.Sprintf("%s: up to date, %s %s", scope, pr, did("closed", "would be closed"))
+	case rolling.LeftAlone:
+		line = fmt.Sprintf("%s: %s left alone, its branch has commits from someone else", scope, pr)
+	default:
+		line = scope + ": up to date"
+	}
+	if o.URL != "" {
+		line += "\n    " + o.URL
+	}
+	return "==> " + line
+}

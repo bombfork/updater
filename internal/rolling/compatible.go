@@ -22,6 +22,8 @@ type Worktree interface {
 type InstanceOutcome struct {
 	Instance packager.Instance
 	Changes  []packager.Change
+	// Message is the commit message proposed for Changes.
+	Message string
 	Outcome
 }
 
@@ -59,7 +61,7 @@ func compatibleInstance(ctx context.Context, root string, p packager.Packager, i
 	if err != nil {
 		return out, err
 	}
-	out.Changes = result.Changes
+	out.Changes, out.Message = result.Changes, result.Message
 
 	proposal := Proposal{Branch: out.Branch}
 	if len(result.Changes) > 0 {
