@@ -19,7 +19,7 @@ failed=0
 for commit in $commits; do
   git log -1 --format=%B "$commit" >"$message"
   subject=$(git log -1 --format='%h %s' "$commit")
-  if output=$(hk util check-conventional-commit "$message" 2>&1); then
+  if output=$("$(dirname "$0")/check-commit-message.sh" "$message" 2>&1); then
     echo "ok    $subject"
   else
     echo "FAIL  $subject"
