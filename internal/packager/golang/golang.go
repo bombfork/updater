@@ -1,0 +1,146 @@
+// Package golang is the packager for Go modules. An instance is one module,
+// that is one directory holding a go.mod file.
+package golang
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/bombfork/updater/internal/packager"
+)
+
+// Name is the packager name used in commit scopes and configuration.
+const Name = "go"
+
+// Packager drives the go command.
+type Packager struct {
+	Runner packager.Runner
+}
+
+// New returns a Go packager that runs the go command found in PATH.
+func New() *Packager {
+	return &Packager{Runner: packager.ExecRunner{}}
+}
+
+// Name implements packager.Packager.
+func (*Packager) Name() string { return Name }
+
+// skippedDirs are directories the go command itself ignores or that hold
+// modules belonging to something else.
+var skippedDirs = map[string]bool{
+	"vendor":       true,
+	"testdata":     true,
+	"node_modules": true,
+}
+
+// Detect implements packager.Packager. It finds every go.mod under root,
+// nested modules included.
+func (*Packager) Detect(root string) ([]packager.Instance, error) {
+	var instances []packager.Instance
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := entry.Name()
+		if entry.IsDir() {
+			if path == root {
+				return nil
+			}
+			// The go command ignores directories starting with . or _.
+			if skippedDirs[name] || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if name != "go.mod" {
+			return nil
+		}
+		dir, err := filepath.Rel(root, filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		instances = append(instances, packager.Instance{Packager: Name, Dir: filepath.ToSlash(dir)})
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("detect go modules: %w", err)
+	}
+	sort.Slice(instances, func(i, j int) bool { return instances[i].Dir < instances[j].Dir })
+	return instances, nil
+}
+
+// module is the part of `go list -m -json` output that a snapshot needs.
+type module struct {
+	Path     string
+	Version  string
+	Main     bool
+	Indirect bool
+}
+
+// Snapshot implements packager.Packager with `go list -m -json all`, the
+// module graph as the go command resolves it.
+func (p *Packager) Snapshot(ctx context.Context, root string, instance packager.Instance) (packager.Snapshot, error) {
+	// -mod=mod: with a vendor directory the go command otherwise refuses to
+	// list all modules.
+	out, err := p.Runner.Run(ctx, dirOf(root, instance), "go", "list", "-mod=mod", "-m", "-json", "all")
+	if err != nil {
+		return nil, fmt.Errorf("snapshot %s: %w", instance.Scope(), err)
+	}
+
+	var snapshot packager.Snapshot
+	// The output is a stream of JSON objects, not an array.
+	decoder := json.NewDecoder(bytes.NewReader(out))
+	for {
+		var m module
+		if err := decoder.Decode(&m); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return nil, fmt.Errorf("snapshot %s: parse go list output: %w", instance.Scope(), err)
+		}
+		// Modules without a version are the module itself and those
+		// replaced by a local directory.
+		if m.Main || m.Version == "" {
+			continue
+		}
+		snapshot = append(snapshot, packager.Dependency{Name: m.Path, Version: m.Version, Indirect: m.Indirect})
+	}
+	return snapshot, nil
+}
+
+// UpdateCompatible implements packager.Packager. `go get -u` stays within the
+// current major of each module; -t includes what the tests need.
+func (p *Packager) UpdateCompatible(ctx context.Context, root string, instance packager.Instance) error {
+	if _, err := p.Runner.Run(ctx, dirOf(root, instance), "go", "get", "-u", "-t", "./..."); err != nil {
+		return fmt.Errorf("update %s: %w", instance.Scope(), err)
+	}
+	return nil
+}
+
+// PostUpdate implements packager.Packager: tidy the module, and refresh the
+// vendor directory of a module that vendors its dependencies.
+func (p *Packager) PostUpdate(ctx context.Context, root string, instance packager.Instance) error {
+	dir := dirOf(root, instance)
+	if _, err := p.Runner.Run(ctx, dir, "go", "mod", "tidy"); err != nil {
+		return fmt.Errorf("tidy %s: %w", instance.Scope(), err)
+	}
+	// vendor/modules.txt is what `go mod vendor` writes.
+	if _, err := os.Stat(filepath.Join(dir, "vendor", "modules.txt")); err == nil {
+		if _, err := p.Runner.Run(ctx, dir, "go", "mod", "vendor"); err != nil {
+			return fmt.Errorf("vendor %s: %w", instance.Scope(), err)
+		}
+	}
+	return nil
+}
+
+func dirOf(root string, instance packager.Instance) string {
+	return filepath.Join(root, filepath.FromSlash(instance.Dir))
+}
