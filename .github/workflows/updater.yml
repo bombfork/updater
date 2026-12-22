@@ -1,6 +1,7 @@
 name: updater
 
-# Runs updater on its own repository, built from the checked out commit.
+# Runs updater on its own repository: built from the checked out commit, or
+# through the action with a released binary.
 on:
   workflow_dispatch:
     inputs:
@@ -8,6 +9,10 @@ on:
         description: 'Show what would be done without writing to GitHub'
         type: boolean
         default: false
+      released_version:
+        description: 'Run this release through the action (e.g. v0.3.0) instead of building from source'
+        type: string
+        default: ''
 
 concurrency:
   group: ${{ github.workflow }}
@@ -19,7 +24,8 @@ permissions:
   contents: read
 
 jobs:
-  update:
+  source:
+    if: inputs.released_version == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -33,3 +39,30 @@ jobs:
           GH_TKN_APP_PRIVATE_KEY: ${{ secrets.MAINTENANCE_APP_PEM }}
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: ./updater run $DRY_RUN
+
+  action:
+    if: inputs.released_version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      # The packagers updater drives must be installed: here, go.
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - name: Run updater
+        id: updater
+        uses: ./
+        with:
+          version: ${{ inputs.released_version }}
+          app-id: ${{ vars.MAINTENANCE_APP_ID }}
+          app-installation-id: ${{ vars.MAINTENANCE_APP_INST_ID }}
+          app-private-key: ${{ secrets.MAINTENANCE_APP_PEM }}
+          dry-run: ${{ inputs.dry_run }}
+      - name: Show outputs
+        env:
+          OPENED: ${{ steps.updater.outputs.opened }}
+          PULL_REQUESTS: ${{ steps.updater.outputs.pull-requests }}
+          RESULTS: ${{ steps.updater.outputs.results }}
+        run: |
+          echo "opened: ${OPENED}"
+          echo "pull-requests: ${PULL_REQUESTS}"
+          echo "results: ${RESULTS}"
