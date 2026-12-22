@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"os"
 
 	"github.com/bombfork/gh-token-go/ghtoken"
@@ -67,6 +69,12 @@ func githubToken(dryRun bool) (string, error) {
 			}
 		}
 	}
+	// gh-token-go reports its progress through the standard logger, which
+	// would end up in the middle of updater's own output.
+	previous := log.Writer()
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(previous)
+
 	provider, err := ghtoken.NewGhTokenProviderDefault()
 	if err != nil {
 		return "", fmt.Errorf("resolve GitHub credentials (GitHub App variables, or GH_TOKEN for a dry run): %w", err)
@@ -143,6 +151,13 @@ the repository is enough (GH_TOKEN, for instance from "gh auth token").`,
 			if runErr == nil && len(outcomes) == 0 {
 				if _, err := fmt.Fprintln(out, "no packager instance found"); err != nil {
 					return err
+				}
+			}
+			// GitHub Actions shows what is appended to this file on the page
+			// of the run.
+			if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" {
+				if err := appendTo(path, summary(outcomes, dryRun, runErr)); err != nil {
+					return errors.Join(runErr, fmt.Errorf("write the job summary: %w", err))
 				}
 			}
 			return runErr
