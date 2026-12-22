@@ -29,7 +29,7 @@ func Compatible(ctx context.Context, root string, packagers []packager.Packager)
 			return results, err
 		}
 		for _, instance := range instances {
-			result, err := compatible(ctx, root, p, instance)
+			result, err := Instance(ctx, root, p, instance)
 			if err != nil {
 				return results, err
 			}
@@ -39,7 +39,8 @@ func Compatible(ctx context.Context, root string, packagers []packager.Packager)
 	return results, nil
 }
 
-func compatible(ctx context.Context, root string, p packager.Packager, instance packager.Instance) (Result, error) {
+// Instance applies the compatible updates of one instance in the working tree.
+func Instance(ctx context.Context, root string, p packager.Packager, instance packager.Instance) (Result, error) {
 	result := Result{Instance: instance}
 
 	before, err := p.Snapshot(ctx, root, instance)
