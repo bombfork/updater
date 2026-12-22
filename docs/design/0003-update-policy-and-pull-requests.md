@@ -120,6 +120,22 @@ default branch and has to pass the checks on its own. Each pull request
 updater opens holds a single commit, so what the checks validate is exactly
 what lands.
 
+## Signatures
+
+The commits of a pull request opened by updater are signed by GitHub for
+the app and show as verified. That is the requirement.
+
+Once merged by rebase they are not verified on the default branch any more:
+a rebase merge rewrites each commit with the person merging as committer,
+and GitHub does not sign the result, whether the merge is done from the web
+interface, the API or the `gh` command. This is accepted. The alternatives
+were given up:
+
+- Squash merging keeps the default branch verified, but collapses the
+  commits of pull requests that have several.
+- A rebase done locally and signed by the person merging cannot be pushed
+  to a branch that only takes pull requests.
+
 ## Open
 
 - Labels on pull requests. The workflows being replaced set `dependencies`.
