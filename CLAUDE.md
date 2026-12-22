@@ -29,7 +29,8 @@ Pain point: releaser picks the PR up as a single conventional commit, so changel
 
 ## Conventions
 
-- Use `mise run <task>` (`build`, `test`, `lint`, `format`, `check`, `package`), not direct `go` invocations.
+- Use `mise run <task>` (`build`, `test`, `lint`, `format`, `check`, `ci`, `package`), not direct `go` invocations.
+- `main` only takes pull requests, merged by rebase: every commit lands on `main` as is. Each commit follows Conventional Commits and passes `mise run ci` on its own. CI enforces both on pull requests; locally, `mise run commits:check` and `mise run commits:test`.
 - Follow releaser's layout: `cmd/main.go`, `internal/cli` for cobra commands, one package per concern under `internal/`.
 - Workflows pin every `uses:` to a commit SHA with the tag in a trailing comment.
 - The version lives in `internal/cli/root.go` (`var Version`), bumped by releaser via `.github/releaser.yaml`.
