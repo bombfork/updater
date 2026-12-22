@@ -25,6 +25,6 @@ release:
     auth:
         mode: github_app
         app:
-            app_id_var: RELEASER_APP_ID
+            app_id_var: MAINTENANCE_APP_ID
             installation_id_var: MAINTENANCE_APP_INST_ID
             private_key_secret: MAINTENANCE_APP_PEM
