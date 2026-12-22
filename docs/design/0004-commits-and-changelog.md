@@ -2,12 +2,12 @@
 
 ## Decision
 
-Dependency updates are committed with the `deps` type and the packager as
-scope, one commit per packager. The subject stays generic and the body lists
-what changed, direct dependencies first, transitive ones in a separate list:
+Dependency updates are committed with the `deps` type, one commit per
+packager instance (see 0003). The scope names the instance:
+`<packager>/<workspace>`.
 
 ```
-deps(go): bump go deps
+deps(go/tools): bump go deps
 
 - github.com/spf13/cobra 1.9.1 -> 1.10.0
 
@@ -16,11 +16,23 @@ Indirect:
 - golang.org/x/sys 0.30.0 -> 0.31.0
 ```
 
-A major update is a commit of its own, in its own pull request (see 0003):
+The subject stays generic and the body lists what changed, direct
+dependencies first, transitive ones in a separate list.
+
+A major update is a commit of its own, in its own pull request:
 
 ```
-deps(go): bump github.com/google/go-github to v69
+deps(go/tools): bump github.com/google/go-github to v69
 ```
+
+## Scope
+
+- The first segment is the packager, the rest is the workspace:
+  `deps(go/tools/gen)` is the Go module in `tools/gen`.
+- The separator is `/` and not `:`. Commit validators restrict the
+  characters of a scope, and the one used here (hk) rejects `:`; a format
+  that consumers' checks refuse would block every pull request updater
+  opens.
 
 ## Why
 
@@ -65,3 +77,5 @@ visible in the changelog yet. Tracked in
 
 - Exact body format, which has to match what releaser ends up rendering.
 - Commit type and subject for the pull request about updater itself.
+- The scope of an instance at the repository root: `deps(go)`, with no
+  workspace segment, or an explicit name.

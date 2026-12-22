@@ -2,27 +2,30 @@
 
 ## Decision
 
-updater maintains several rolling pull requests per repository:
+The unit updater works on is the packager instance: one Go module, one
+Cargo workspace, later one node workspace. A repository can hold several
+instances of the same packager, and each is treated almost as a packager of
+its own.
 
-| Pull request | Content |
-|---|---|
-| Compatible updates | Every update that stays in the compatible range, all packagers together, one commit per packager |
-| One per major | A single dependency moved to its next major |
-| updater itself | Changes to updater's own setup in the repository: configuration (a newly detected packager, see 0005) and the pinned updater version |
+updater maintains these rolling pull requests:
 
-Compatible updates are grouped because they are expected to be safe and are
-reviewed as a batch. Majors are separate because each one can need its own
-work and its own decision.
+| Pull request | How many | Content |
+|---|---|---|
+| Compatible updates | One per packager instance | Every update of that instance that stays in the compatible range, in a single commit |
+| Major | One per dependency and packager instance | That dependency moved to its next major |
+| updater itself | One per repository | Changes to updater's own setup in the repository: configuration (a newly detected packager instance, see 0005) and the pinned updater version |
 
-## Several instances of a packager
+A repository with a Go module at its root, another in `tools/` and a Cargo
+workspace gets three compatible pull requests.
 
-A repository can hold the same packager more than once: several Go modules,
-a Cargo workspace next to a standalone crate. Each instance gets its own
-pull requests. Instances are not merged into one commit or one pull request.
+Why:
 
-Why: instances are separate dependency sets with separate lock files, and a
-single `deps(go)` commit covering two modules would not say which one a
-line belongs to.
+- Compatible updates of one instance are grouped because they are expected
+  to be safe and are reviewed as a batch.
+- Instances are kept apart because they are separate dependency sets with
+  separate lock files: one can be merged while another waits for a fix.
+- Majors are separate because each one can need its own work and its own
+  decision.
 
 ## Rolling pull requests
 
@@ -31,8 +34,8 @@ the branch from the default branch and updates the pull request, or opens
 it if it does not exist. A pull request with nothing left to propose is
 closed.
 
-Proposed branch names: `updater/compatible`,
-`updater/major/<packager>/<dependency>`, `updater/self`.
+Branch names carry the packager, the workspace and, for majors, the
+dependency. The exact scheme is open (see below).
 
 ## Pull requests a human has touched
 
@@ -73,14 +76,15 @@ human. Not opening it would hide that the major exists.
 ## Consumer repository rules
 
 Consumers merge by rebase, so each commit of a pull request lands on the
-default branch and has to pass the checks on its own. One commit per
-packager fits: packagers are independent of each other.
+default branch and has to pass the checks on its own. Each pull request
+updater opens holds a single commit, so what the checks validate is exactly
+what lands.
 
 ## Open
 
-- With several instances of a packager: how the compatible pull requests
-  are split (one per instance, or the first instance of each packager still
-  grouped), and how branches and commit scopes name an instance.
+- The branch naming scheme. Git cannot hold a branch whose name is a prefix
+  directory of another (`updater/go` next to `updater/go/tools`), so the
+  root instance and a nested one must not produce such a pair.
 - A branch whose first commit was rewritten by a human (amend, rebase): its
   committer is no longer updater's, so the comparison above has no reference
   left. Comparing against updater's own identity would cover it.
