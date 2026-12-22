@@ -32,6 +32,24 @@ Indirect:
 `,
 		},
 		{
+			name:     "a raised go line comes first",
+			instance: packager.Instance{Packager: "go", Dir: "."},
+			changes: []packager.Change{
+				{Name: "go", From: "1.21.0", To: "1.23.0", Platform: true},
+				{Name: "example.com/cobra", From: "v1.9.1", To: "v1.10.0"},
+				{Name: "example.com/sys", From: "v0.30.0", To: "v0.31.0", Indirect: true},
+			},
+			want: `deps(go): bump go deps
+
+- go 1.21.0 -> 1.23.0
+- example.com/cobra v1.9.1 -> v1.10.0
+
+Indirect:
+
+- example.com/sys v0.30.0 -> v0.31.0
+`,
+		},
+		{
 			name:     "direct only at the repository root",
 			instance: packager.Instance{Packager: "go", Dir: "."},
 			changes: []packager.Change{

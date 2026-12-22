@@ -16,13 +16,20 @@ import (
 // fakeRunner records the commands it is asked to run and answers with canned
 // output.
 type fakeRunner struct {
-	calls  []string
-	output []byte
-	err    error
+	calls []string
+	// outputs holds the output per command line; output is the answer to
+	// the others.
+	outputs map[string][]byte
+	output  []byte
+	err     error
 }
 
 func (f *fakeRunner) Run(_ context.Context, dir string, name string, args ...string) ([]byte, error) {
-	f.calls = append(f.calls, dir+": "+strings.Join(append([]string{name}, args...), " "))
+	command := strings.Join(append([]string{name}, args...), " ")
+	f.calls = append(f.calls, dir+": "+command)
+	if out, ok := f.outputs[command]; ok {
+		return out, f.err
+	}
 	return f.output, f.err
 }
 
@@ -101,8 +108,23 @@ const goListOutput = `{
 }
 `
 
+const goModOutput = `{
+	"Module": {"Path": "example.com/app"},
+	"Go": "1.21.0",
+	"Toolchain": "go1.27.5",
+	"Require": [{"Path": "example.com/direct", "Version": "v1.4.0"}]
+}
+`
+
+func snapshotRunner(goMod string) *fakeRunner {
+	return &fakeRunner{outputs: map[string][]byte{
+		"go mod edit -json":             []byte(goMod),
+		"go list -mod=mod -m -json all": []byte(goListOutput),
+	}}
+}
+
 func TestSnapshot(t *testing.T) {
-	runner := &fakeRunner{output: []byte(goListOutput)}
+	runner := snapshotRunner(goModOutput)
 	p := &Packager{Runner: runner}
 
 	got, err := p.Snapshot(context.Background(), "/repo", packager.Instance{Packager: "go", Dir: "tools"})
@@ -110,15 +132,30 @@ func TestSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := packager.Snapshot{
+		{Name: "go", Version: "1.21.0", Platform: true},
+		{Name: "toolchain", Version: "go1.27.5", Platform: true},
 		{Name: "example.com/direct", Version: "v1.4.0"},
 		{Name: "example.com/indirect", Version: "v0.2.1", Indirect: true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Snapshot() = %+v, want %+v", got, want)
 	}
-	wantCall := filepath.Join("/repo", "tools") + ": go list -mod=mod -m -json all"
-	if len(runner.calls) != 1 || runner.calls[0] != wantCall {
-		t.Errorf("calls = %q, want [%q]", runner.calls, wantCall)
+	dir := filepath.Join("/repo", "tools")
+	wantCalls := []string{dir + ": go mod edit -json", dir + ": go list -mod=mod -m -json all"}
+	if !reflect.DeepEqual(runner.calls, wantCalls) {
+		t.Errorf("calls = %q, want %q", runner.calls, wantCalls)
+	}
+}
+
+func TestSnapshotWithoutToolchainLine(t *testing.T) {
+	p := &Packager{Runner: snapshotRunner(`{"Module": {"Path": "example.com/app"}, "Go": "1.21"}`)}
+
+	got, err := p.Snapshot(context.Background(), "/repo", packager.Instance{Packager: "go", Dir: "."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0] != (packager.Dependency{Name: "go", Version: "1.21", Platform: true}) || got[1].Platform {
+		t.Errorf("Snapshot() = %+v, want the go line as only platform requirement", got)
 	}
 }
 
@@ -184,7 +221,8 @@ func TestSnapshotRealModule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 0 {
-		t.Errorf("Snapshot() = %+v, want no dependency", got)
+	want := packager.Snapshot{{Name: "go", Version: "1.21", Platform: true}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Snapshot() = %+v, want %+v", got, want)
 	}
 }

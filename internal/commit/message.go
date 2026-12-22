@@ -13,7 +13,8 @@ const Type = "deps"
 
 // CompatibleMessage is the commit message for the compatible updates of one
 // instance: a generic subject, then what changed, direct dependencies first
-// and indirect ones in a list of their own.
+// and indirect ones in a list of their own. Changes are listed in the order
+// given, which puts platform requirements at the top.
 func CompatibleMessage(instance packager.Instance, changes []packager.Change) string {
 	var direct, indirect []packager.Change
 	for _, c := range changes {

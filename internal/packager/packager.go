@@ -34,6 +34,10 @@ type Dependency struct {
 	// Indirect is true for a dependency the instance does not require
 	// itself.
 	Indirect bool
+	// Platform is true for the language or toolchain version the instance
+	// requires, as opposed to a package: the go line of a go.mod file. A
+	// change there affects everyone who uses the instance.
+	Platform bool
 }
 
 // Snapshot is the dependency set of an instance at one point in time.
@@ -47,6 +51,7 @@ type Change struct {
 	// To is empty when the dependency was removed.
 	To       string
 	Indirect bool
+	Platform bool
 }
 
 // Packager drives one dependency manager. Paths are absolute: root is the
@@ -66,9 +71,10 @@ type Packager interface {
 	PostUpdate(ctx context.Context, root string, instance Instance) error
 }
 
-// Diff lists what changed between two snapshots of the same instance, sorted
-// by dependency name. Dependencies whose version did not change are left out,
-// even if they moved between direct and indirect.
+// Diff lists what changed between two snapshots of the same instance:
+// platform requirements first, then dependencies, each sorted by name.
+// Dependencies whose version did not change are left out, even if they moved
+// between direct and indirect.
 func Diff(before, after Snapshot) []Change {
 	old := make(map[string]Dependency, len(before))
 	for _, d := range before {
@@ -82,17 +88,22 @@ func Diff(before, after Snapshot) []Change {
 		prev, existed := old[d.Name]
 		switch {
 		case !existed:
-			changes = append(changes, Change{Name: d.Name, To: d.Version, Indirect: d.Indirect})
+			changes = append(changes, Change{Name: d.Name, To: d.Version, Indirect: d.Indirect, Platform: d.Platform})
 		case prev.Version != d.Version:
-			changes = append(changes, Change{Name: d.Name, From: prev.Version, To: d.Version, Indirect: d.Indirect})
+			changes = append(changes, Change{Name: d.Name, From: prev.Version, To: d.Version, Indirect: d.Indirect, Platform: d.Platform})
 		}
 	}
 	for _, d := range before {
 		if !seen[d.Name] {
-			changes = append(changes, Change{Name: d.Name, From: d.Version, Indirect: d.Indirect})
+			changes = append(changes, Change{Name: d.Name, From: d.Version, Indirect: d.Indirect, Platform: d.Platform})
 		}
 	}
 
-	sort.Slice(changes, func(i, j int) bool { return changes[i].Name < changes[j].Name })
+	sort.Slice(changes, func(i, j int) bool {
+		if changes[i].Platform != changes[j].Platform {
+			return changes[i].Platform
+		}
+		return changes[i].Name < changes[j].Name
+	})
 	return changes
 }
