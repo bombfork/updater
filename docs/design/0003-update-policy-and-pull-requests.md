@@ -32,10 +32,30 @@ Why:
 Each pull request lives on a fixed branch. On every run, updater rebuilds
 the branch from the default branch and updates the pull request, or opens
 it if it does not exist. A pull request with nothing left to propose is
-closed.
+closed and its branch removed.
 
-Branch names carry the packager, the workspace and, for majors, the
-dependency. The exact scheme is open (see below).
+Branch names start with the commit scope of the instance and end with the
+kind of pull request:
+
+| Pull request | Branch |
+|---|---|
+| Compatible updates | `updater/<packager>[/<workspace>]/compatible` |
+| Major | `updater/<packager>[/<workspace>]/major/<dependency>` |
+
+`updater/go/compatible` and `updater/go/tools/compatible` can exist side by
+side. Putting the kind last is what allows it: git cannot hold a branch
+whose name is a directory prefix of another, as `updater/go` and
+`updater/go/tools` would be. A workspace directory named `compatible` or
+`major` is the one case that still clashes.
+
+A branch holds a single commit on top of the commit updater ran on. It is
+left as it is when it already holds exactly that; otherwise a new commit
+replaces it. The commit is created through the GitHub API as the GitHub App
+updater authenticates with, and GitHub signs it. updater never pushes with
+git.
+
+A pull request closed without merging, compatible or major, is opened again
+on the next run as long as there is something to propose.
 
 ## Pull requests a human has touched
 
@@ -52,6 +72,9 @@ How updater tells: the first commit of a rolling branch is always made by
 updater, since updater creates the branch. Any later commit whose committer
 differs from the committer of that first commit means the branch has been
 modified. No identity has to be configured for the comparison.
+
+The protection lasts as long as the pull request is open. Once it is
+closed, the branch is updater's again, whatever commits it holds.
 
 ## Major pull requests closed without merging
 
@@ -82,9 +105,8 @@ what lands.
 
 ## Open
 
-- The branch naming scheme. Git cannot hold a branch whose name is a prefix
-  directory of another (`updater/go` next to `updater/go/tools`), so the
-  root instance and a nested one must not produce such a pair.
+- Labels on pull requests. The workflows being replaced set `dependencies`.
+- The branch of the pull request about updater itself.
 - A branch whose first commit was rewritten by a human (amend, rebase): its
   committer is no longer updater's, so the comparison above has no reference
   left. Comparing against updater's own identity would cover it.
