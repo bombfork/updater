@@ -1,0 +1,68 @@
+package commit
+
+import (
+	"testing"
+
+	"github.com/bombfork/updater/internal/packager"
+)
+
+func TestCompatibleMessage(t *testing.T) {
+	tests := []struct {
+		name     string
+		instance packager.Instance
+		changes  []packager.Change
+		want     string
+	}{
+		{
+			name:     "direct and indirect",
+			instance: packager.Instance{Packager: "go", Dir: "tools"},
+			changes: []packager.Change{
+				{Name: "example.com/cobra", From: "v1.9.1", To: "v1.10.0"},
+				{Name: "example.com/sys", From: "v0.30.0", To: "v0.31.0", Indirect: true},
+				{Name: "example.com/yaml", From: "v3.0.0", To: "v3.0.1"},
+			},
+			want: `deps(go/tools): bump go deps
+
+- example.com/cobra v1.9.1 -> v1.10.0
+- example.com/yaml v3.0.0 -> v3.0.1
+
+Indirect:
+
+- example.com/sys v0.30.0 -> v0.31.0
+`,
+		},
+		{
+			name:     "direct only at the repository root",
+			instance: packager.Instance{Packager: "go", Dir: "."},
+			changes: []packager.Change{
+				{Name: "example.com/cobra", From: "v1.9.1", To: "v1.10.0"},
+			},
+			want: `deps(go): bump go deps
+
+- example.com/cobra v1.9.1 -> v1.10.0
+`,
+		},
+		{
+			name:     "indirect only, added and removed",
+			instance: packager.Instance{Packager: "cargo", Dir: "."},
+			changes: []packager.Change{
+				{Name: "new-crate", To: "0.4.0", Indirect: true},
+				{Name: "old-crate", From: "0.2.0", Indirect: true},
+			},
+			want: `deps(cargo): bump cargo deps
+
+Indirect:
+
+- new-crate 0.4.0 (added)
+- old-crate 0.2.0 (removed)
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := CompatibleMessage(tt.instance, tt.changes); got != tt.want {
+				t.Errorf("CompatibleMessage() =\n%s\nwant\n%s", got, tt.want)
+			}
+		})
+	}
+}
