@@ -2,7 +2,16 @@
 go = "latest"
 golangci-lint = "latest"
 gotestsum = "latest"
-hk = "latest"
+# Must match the package version in hk.pkl.
+hk = "2.18.0"
+pkl = "latest"
+
+[hooks]
+postinstall = "hk install --mise"
+
+[tasks."hooks:install"]
+description = "install the git hooks defined in hk.pkl"
+run = "hk install --mise"
 
 [tasks.build]
 description = "build the updater binary"

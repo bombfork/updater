@@ -31,6 +31,7 @@ Pain point: releaser picks the PR up as a single conventional commit, so changel
 
 - Use `mise run <task>` (`build`, `test`, `lint`, `format`, `check`, `ci`, `package`), not direct `go` invocations.
 - `main` only takes pull requests, merged by rebase: every commit lands on `main` as is. Each commit follows Conventional Commits and passes `mise run ci` on its own. CI enforces both on pull requests; locally, `mise run commits:check` and `mise run commits:test`.
+- Git hooks are defined in `hk.pkl` and installed by `mise install` (or `mise run hooks:install`): `pre-commit` runs the linters on staged files, `commit-msg` checks Conventional Commits. The hk version is pinned in both `mise.toml` and `hk.pkl`; bump them together.
 - Follow releaser's layout: `cmd/main.go`, `internal/cli` for cobra commands, one package per concern under `internal/`.
 - Workflows pin every `uses:` to a commit SHA with the tag in a trailing comment.
 - The version lives in `internal/cli/root.go` (`var Version`), bumped by releaser via `.github/releaser.yaml`.
