@@ -1,0 +1,75 @@
+# 0002 — Packagers
+
+## Decision
+
+A packager is whatever tool owns a set of dependencies in a repository: Go
+modules, Cargo, later mise tools and pinned GitHub Actions. Handling
+packagers is the core of updater: one implementation per packager behind a
+common interface, and everything else (commits, pull requests,
+configuration) is built on that interface.
+
+updater relies on the packager's own commands to update manifests and lock
+files. It does not reimplement version resolution.
+
+## What a packager implementation provides
+
+- **Detection**: is this packager used in the repository, and where.
+- **Snapshot**: the current dependencies with their versions, and for each
+  whether it is direct or transitive.
+- **Compatible update**: move everything to the newest versions that stay in
+  the compatible range.
+- **Major listing**: the dependencies for which a newer major exists.
+- **Major update**: move one dependency to its next major.
+- **Post-update command**: what must run after an update for the repository
+  to be consistent again (for example `go mod tidy`). The packager's own
+  command is the default; the configuration can override it per packager.
+
+## How updater learns what changed
+
+updater takes a snapshot before and after the update and compares the two.
+The snapshot comes from the packager's structured output (for example
+`go list -m -json all`, `cargo metadata`), not from parsing lock files and
+not from parsing the text an update command prints.
+
+Why:
+
+- It is the packager's own view of the dependency set, in a format meant for
+  tools.
+- It gives the direct / transitive distinction that the commit body needs
+  (see 0004).
+- updater does not have to follow lock file formats.
+- The toolchain is required anyway to run the update.
+
+Parsing files is kept for packagers that have no tool to ask, where the file
+is the only source: pinned action SHAs in workflow files, tools in
+`mise.toml`.
+
+The second snapshot is taken after the post-update command, so that it
+describes what the repository really ends up with.
+
+## Updates a packager cannot do alone
+
+Some updates need changes outside the packager's files. In Go, a new major
+is a new module path (`github.com/google/go-github/v68` to `/v69`): if the
+imports in the source are not rewritten, `go mod tidy` removes the new
+version and the update silently disappears. go-github does this on most
+releases, so for its users this is the ordinary update path.
+
+Consequences:
+
+- An update is only reported when the after snapshot shows it. What an
+  update command claims to have done is not trusted.
+- A packager implementation may have to change source files as part of an
+  update (import paths in Go). This is part of the packager's job in
+  updater, not a special case outside the interface.
+- updater does the mechanical part only. If the new version also changes
+  its API, the pull request is opened anyway and its failing checks are the
+  signal that a human has to finish the work (see 0003).
+
+## Open
+
+- Exact Go interface and package layout.
+- How majors are discovered for each packager. Cargo can report newer
+  incompatible versions; Go needs to query for the next module path.
+- Whether a dependency whose update did not survive the post-update command
+  is mentioned somewhere (pull request description) or dropped silently.
