@@ -1,0 +1,98 @@
+// Package packager defines what updater needs from a dependency manager and
+// the data it exchanges with one.
+package packager
+
+import (
+	"context"
+	"path"
+	"sort"
+)
+
+// Instance is one place where a packager manages dependencies: a Go module, a
+// Cargo workspace. It is the unit updater works on.
+type Instance struct {
+	// Packager is the name of the packager that owns the instance.
+	Packager string
+	// Dir is the instance directory relative to the repository root, with
+	// forward slashes. The repository root itself is ".".
+	Dir string
+}
+
+// Scope is the commit scope that names the instance: the packager alone for
+// an instance at the repository root, "<packager>/<dir>" otherwise.
+func (i Instance) Scope() string {
+	if i.Dir == "" || i.Dir == "." {
+		return i.Packager
+	}
+	return path.Join(i.Packager, i.Dir)
+}
+
+// Dependency is one dependency of an instance at a given version.
+type Dependency struct {
+	Name    string
+	Version string
+	// Indirect is true for a dependency the instance does not require
+	// itself.
+	Indirect bool
+}
+
+// Snapshot is the dependency set of an instance at one point in time.
+type Snapshot []Dependency
+
+// Change is the difference for one dependency between two snapshots.
+type Change struct {
+	Name string
+	// From is empty when the dependency was added.
+	From string
+	// To is empty when the dependency was removed.
+	To       string
+	Indirect bool
+}
+
+// Packager drives one dependency manager. Paths are absolute: root is the
+// repository root and an instance lives in root joined with its Dir.
+type Packager interface {
+	// Name identifies the packager in commit scopes and configuration.
+	Name() string
+	// Detect lists the instances of the packager under root.
+	Detect(root string) ([]Instance, error)
+	// Snapshot reports the current dependencies of an instance.
+	Snapshot(ctx context.Context, root string, instance Instance) (Snapshot, error)
+	// UpdateCompatible moves the dependencies of an instance to the newest
+	// versions that stay in the compatible range.
+	UpdateCompatible(ctx context.Context, root string, instance Instance) error
+	// PostUpdate runs what the packager needs after an update for the
+	// instance to be consistent again.
+	PostUpdate(ctx context.Context, root string, instance Instance) error
+}
+
+// Diff lists what changed between two snapshots of the same instance, sorted
+// by dependency name. Dependencies whose version did not change are left out,
+// even if they moved between direct and indirect.
+func Diff(before, after Snapshot) []Change {
+	old := make(map[string]Dependency, len(before))
+	for _, d := range before {
+		old[d.Name] = d
+	}
+
+	var changes []Change
+	seen := make(map[string]bool, len(after))
+	for _, d := range after {
+		seen[d.Name] = true
+		prev, existed := old[d.Name]
+		switch {
+		case !existed:
+			changes = append(changes, Change{Name: d.Name, To: d.Version, Indirect: d.Indirect})
+		case prev.Version != d.Version:
+			changes = append(changes, Change{Name: d.Name, From: prev.Version, To: d.Version, Indirect: d.Indirect})
+		}
+	}
+	for _, d := range before {
+		if !seen[d.Name] {
+			changes = append(changes, Change{Name: d.Name, From: d.Version, Indirect: d.Indirect})
+		}
+	}
+
+	sort.Slice(changes, func(i, j int) bool { return changes[i].Name < changes[j].Name })
+	return changes
+}
