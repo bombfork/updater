@@ -66,9 +66,31 @@ Consequences:
   its API, the pull request is opened anyway and its failing checks are the
   signal that a human has to finish the work (see 0003).
 
+## Go modules
+
+The first packager, in `internal/packager/golang`. An instance is a module,
+found by its `go.mod`; nested modules are instances of their own.
+Directories the go command ignores (`vendor`, `testdata`, names starting
+with `.` or `_`) are not searched.
+
+| Step | Command |
+|---|---|
+| Snapshot | `go list -mod=mod -m -json all` |
+| Compatible update | `go get -u -t ./...` |
+| Post-update | `go mod tidy`, then `go mod vendor` if the module vendors its dependencies |
+
+The snapshot is the whole module graph, so the indirect list also holds
+modules that `go.mod` does not name.
+
 ## Open
 
-- Exact Go interface and package layout.
+- The interface covers detection, snapshot, compatible update and
+  post-update (`internal/packager`). Major listing and major update are not
+  in it yet.
+- Go: modules that are part of a `go.work` workspace are handled one by one,
+  which has not been tried on a real workspace.
+- Go: `go get` can raise the `go` directive of `go.mod`. This is not a
+  dependency of the snapshot, so it would not be reported.
 - How majors are discovered for each packager. Cargo can report newer
   incompatible versions; Go needs to query for the next module path.
 - Whether a dependency whose update did not survive the post-update command
