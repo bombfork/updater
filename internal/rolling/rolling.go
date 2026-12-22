@@ -116,7 +116,7 @@ func (s *Sync) Apply(ctx context.Context, p Proposal) (Outcome, error) {
 	// A touched branch is only protected while its pull request is open:
 	// closing the pull request hands the branch back.
 	if branch != nil && pr != nil {
-		touched, err := s.touched(ctx, p.Branch)
+		touched, err := s.touched(ctx, p.Branch, pr)
 		if err != nil {
 			return outcome, err
 		}
@@ -132,15 +132,20 @@ func (s *Sync) Apply(ctx context.Context, p Proposal) (Outcome, error) {
 	return s.propose(ctx, outcome, p, branch, pr)
 }
 
-// touched reports whether a commit of the branch has another committer than
-// its first commit, which updater always makes.
-func (s *Sync) touched(ctx context.Context, branch string) (bool, error) {
+// touched reports whether the branch has a commit updater did not make.
+//
+// updater opens the pull request and creates its commits through the API,
+// so its commits are authored by the account that opened the pull request
+// and committed by GitHub. A commit pushed with git has another committer,
+// even when it amends one of updater's; a commit made in the GitHub web
+// interface has another author.
+func (s *Sync) touched(ctx context.Context, branch string, pr *github.PullRequest) (bool, error) {
 	commits, err := s.Host.CommitsAhead(ctx, s.Base, branch)
 	if err != nil {
 		return false, err
 	}
 	for _, c := range commits {
-		if c.Committer != commits[0].Committer {
+		if c.Author != pr.Author || c.Committer != github.WebFlow {
 			return true, nil
 		}
 	}

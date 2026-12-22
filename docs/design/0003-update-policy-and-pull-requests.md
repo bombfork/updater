@@ -68,10 +68,27 @@ next run. The comment is posted once, not on every run.
 Why: rebuilding the branch would destroy the fix someone pushed, typically
 the manual part of a major update.
 
-How updater tells: the first commit of a rolling branch is always made by
-updater, since updater creates the branch. Any later commit whose committer
-differs from the committer of that first commit means the branch has been
-modified. No identity has to be configured for the comparison.
+How updater tells: a commit is updater's when its author is the account that
+opened the pull request and its committer is GitHub. Any other commit means
+the branch has been modified.
+
+| Commit made by | Author | Committer |
+|---|---|---|
+| updater, through the API | the app | GitHub |
+| Someone, in the GitHub web interface | that person | GitHub |
+| Someone, pushed with git | that person | that person |
+| Someone amending updater's commit | the app | that person |
+
+Why this rule:
+
+- updater always opens the pull request, so the account that opened it is
+  updater's identity. Nothing has to be configured.
+- The committer alone is not enough: commits created through the API and
+  commits made in the web interface are both committed by GitHub.
+- The reference is the pull request, not the first commit of the branch,
+  which someone can rewrite.
+- The number of commits plays no part, so updater can put several commits
+  on a branch.
 
 The protection lasts as long as the pull request is open. Once it is
 closed, the branch is updater's again, whatever commits it holds.
@@ -107,6 +124,3 @@ what lands.
 
 - Labels on pull requests. The workflows being replaced set `dependencies`.
 - The branch of the pull request about updater itself.
-- A branch whose first commit was rewritten by a human (amend, rebase): its
-  committer is no longer updater's, so the comparison above has no reference
-  left. Comparing against updater's own identity would cover it.

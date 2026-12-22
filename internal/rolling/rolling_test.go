@@ -13,8 +13,16 @@ import (
 
 const (
 	branchName = "updater/go/compatible"
-	bot        = "updater[bot] <bot@example.com>"
-	human      = "Ada <ada@example.com>"
+	bot        = "updater[bot]"
+	human      = "ada"
+)
+
+// Commits as the API reports them, by origin.
+var (
+	byUpdater = github.Commit{SHA: "c1", Author: bot, Committer: github.WebFlow}
+	pushed    = github.Commit{SHA: "c2", Author: human, Committer: human}
+	webEdit   = github.Commit{SHA: "c2", Author: human, Committer: github.WebFlow}
+	amended   = github.Commit{SHA: "c1", Author: bot, Committer: human}
 )
 
 // fakeHost is an in-memory repository with at most one rolling branch and
@@ -101,7 +109,7 @@ var proposal = Proposal{
 // openPR is the pull request updater itself would have opened for proposal.
 func openPR() *github.PullRequest {
 	title, body := pullRequestText(message)
-	return &github.PullRequest{Number: 7, URL: "https://example.com/7", Title: title, Body: body}
+	return &github.PullRequest{Author: bot, Number: 7, URL: "https://example.com/7", Title: title, Body: body}
 }
 
 func apply(t *testing.T, host *fakeHost, p Proposal, dryRun bool) Outcome {
@@ -147,7 +155,7 @@ func TestApply(t *testing.T) {
 			host: &fakeHost{
 				tree:   "t1",
 				branch: &github.Branch{SHA: "c1", TreeSHA: "t1", Parents: []string{"base"}},
-				ahead:  []github.Commit{{SHA: "c1", Committer: bot}},
+				ahead:  []github.Commit{byUpdater},
 				pr:     openPR(),
 			},
 			proposal:   proposal,
@@ -160,7 +168,7 @@ func TestApply(t *testing.T) {
 			host: &fakeHost{
 				tree:   "t2",
 				branch: &github.Branch{SHA: "c1", TreeSHA: "t1", Parents: []string{"base"}},
-				ahead:  []github.Commit{{SHA: "c1", Committer: bot}},
+				ahead:  []github.Commit{byUpdater},
 				pr:     openPR(),
 			},
 			proposal:   proposal,
@@ -177,7 +185,7 @@ func TestApply(t *testing.T) {
 			host: &fakeHost{
 				tree:   "t1",
 				branch: &github.Branch{SHA: "c1", TreeSHA: "t1", Parents: []string{"old-base"}},
-				ahead:  []github.Commit{{SHA: "c1", Committer: bot}},
+				ahead:  []github.Commit{byUpdater},
 				pr:     openPR(),
 			},
 			proposal:   proposal,
@@ -194,8 +202,8 @@ func TestApply(t *testing.T) {
 			host: &fakeHost{
 				tree:   "t1",
 				branch: &github.Branch{SHA: "c1", TreeSHA: "t1", Parents: []string{"base"}},
-				ahead:  []github.Commit{{SHA: "c1", Committer: bot}},
-				pr:     &github.PullRequest{Number: 7, Title: "deps(go): bump go deps", Body: "old"},
+				ahead:  []github.Commit{byUpdater},
+				pr:     &github.PullRequest{Author: bot, Number: 7, Title: "deps(go): bump go deps", Body: "old"},
 			},
 			proposal:   proposal,
 			wantAction: Updated,
@@ -223,7 +231,7 @@ func TestApply(t *testing.T) {
 			name: "nothing left to propose closes the pull request",
 			host: &fakeHost{
 				branch: &github.Branch{SHA: "c1", TreeSHA: "t1", Parents: []string{"base"}},
-				ahead:  []github.Commit{{SHA: "c1", Committer: bot}},
+				ahead:  []github.Commit{byUpdater},
 				pr:     openPR(),
 			},
 			proposal:   Proposal{Branch: branchName},
@@ -236,7 +244,7 @@ func TestApply(t *testing.T) {
 			host: &fakeHost{
 				tree:   "t2",
 				branch: &github.Branch{SHA: "c2", TreeSHA: "t9", Parents: []string{"c1"}},
-				ahead:  []github.Commit{{SHA: "c1", Committer: bot}, {SHA: "c2", Committer: human}},
+				ahead:  []github.Commit{byUpdater, pushed},
 				pr:     openPR(),
 			},
 			proposal:   proposal,
@@ -245,10 +253,51 @@ func TestApply(t *testing.T) {
 			wantWrites: []string{"comment on #7"},
 		},
 		{
+			name: "a commit made in the web interface counts as touched",
+			host: &fakeHost{
+				branch: &github.Branch{SHA: "c2", TreeSHA: "t9", Parents: []string{"c1"}},
+				ahead:  []github.Commit{byUpdater, webEdit},
+				pr:     openPR(),
+			},
+			proposal:   proposal,
+			wantAction: LeftAlone,
+			wantNumber: 7,
+			wantWrites: []string{"comment on #7"},
+		},
+		{
+			name: "an amended updater commit counts as touched",
+			host: &fakeHost{
+				branch: &github.Branch{SHA: "c1", TreeSHA: "t9", Parents: []string{"base"}},
+				ahead:  []github.Commit{amended},
+				pr:     openPR(),
+			},
+			proposal:   proposal,
+			wantAction: LeftAlone,
+			wantNumber: 7,
+			wantWrites: []string{"comment on #7"},
+		},
+		{
+			name: "several commits by updater are not a touched branch",
+			host: &fakeHost{
+				tree:   "t2",
+				branch: &github.Branch{SHA: "c2", TreeSHA: "t1", Parents: []string{"c1"}},
+				ahead:  []github.Commit{byUpdater, {SHA: "c2", Author: bot, Committer: github.WebFlow}},
+				pr:     openPR(),
+			},
+			proposal:   proposal,
+			wantAction: Updated,
+			wantNumber: 7,
+			wantWrites: []string{
+				"tree on base with 1 files",
+				`commit "deps(go): bump go deps" on base with t2`,
+				"set updater/go/compatible to new-commit",
+			},
+		},
+		{
 			name: "a touched branch is explained only once",
 			host: &fakeHost{
 				branch:   &github.Branch{SHA: "c2", TreeSHA: "t9", Parents: []string{"c1"}},
-				ahead:    []github.Commit{{SHA: "c1", Committer: bot}, {SHA: "c2", Committer: human}},
+				ahead:    []github.Commit{byUpdater, pushed},
 				pr:       openPR(),
 				comments: []string{"thanks!", leftAloneComment},
 			},
@@ -260,7 +309,7 @@ func TestApply(t *testing.T) {
 			name: "a touched branch is not closed when nothing is left to propose",
 			host: &fakeHost{
 				branch:   &github.Branch{SHA: "c2", TreeSHA: "t9", Parents: []string{"c1"}},
-				ahead:    []github.Commit{{SHA: "c1", Committer: bot}, {SHA: "c2", Committer: human}},
+				ahead:    []github.Commit{byUpdater, pushed},
 				pr:       openPR(),
 				comments: []string{leftAloneComment},
 			},
@@ -273,7 +322,7 @@ func TestApply(t *testing.T) {
 			host: &fakeHost{
 				tree:   "t2",
 				branch: &github.Branch{SHA: "c2", TreeSHA: "t9", Parents: []string{"c1"}},
-				ahead:  []github.Commit{{SHA: "c1", Committer: bot}, {SHA: "c2", Committer: human}},
+				ahead:  []github.Commit{byUpdater, pushed},
 			},
 			proposal:   proposal,
 			wantAction: Created,
@@ -300,7 +349,7 @@ func TestApply(t *testing.T) {
 }
 
 func TestApplyDryRunWritesNothing(t *testing.T) {
-	touched := []github.Commit{{SHA: "c1", Committer: bot}, {SHA: "c2", Committer: human}}
+	touched := []github.Commit{byUpdater, pushed}
 	existing := &github.Branch{SHA: "c1", TreeSHA: "t1", Parents: []string{"base"}}
 	tests := []struct {
 		name     string

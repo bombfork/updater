@@ -104,8 +104,9 @@ func TestBranchNotFound(t *testing.T) {
 func TestCommitsAhead(t *testing.T) {
 	a, repo := newAPI(t)
 	a.on("GET /repos/acme/app/compare/{basehead...}", 200, `{"commits":[
-		{"sha":"c1","commit":{"committer":{"name":"updater[bot]","email":"bot@example.com"}}},
-		{"sha":"c2","commit":{"committer":{"name":"Ada","email":"ada@example.com"}}}
+		{"sha":"c1","author":{"login":"updater[bot]"},"committer":{"login":"web-flow"}},
+		{"sha":"c2","author":{"login":"ada"},"committer":{"login":"ada"}},
+		{"sha":"c3","commit":{"committer":{"name":"Unknown","email":"nobody@example.com"}}}
 	]}`)
 
 	got, err := repo.CommitsAhead(context.Background(), "main", "updater/go/compatible")
@@ -113,8 +114,10 @@ func TestCommitsAhead(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Commit{
-		{SHA: "c1", Committer: "updater[bot] <bot@example.com>"},
-		{SHA: "c2", Committer: "Ada <ada@example.com>"},
+		{SHA: "c1", Author: "updater[bot]", Committer: WebFlow},
+		{SHA: "c2", Author: "ada", Committer: "ada"},
+		// A commit GitHub matches to no account has no login.
+		{SHA: "c3"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("CommitsAhead() = %+v, want %+v", got, want)
@@ -231,13 +234,13 @@ func TestDeleteBranchAlreadyGone(t *testing.T) {
 
 func TestOpenPullRequest(t *testing.T) {
 	a, repo := newAPI(t)
-	a.on("GET /repos/acme/app/pulls", 200, `[{"number":7,"title":"t","body":"b","html_url":"https://example.com/7"}]`)
+	a.on("GET /repos/acme/app/pulls", 200, `[{"number":7,"title":"t","body":"b","html_url":"https://example.com/7","user":{"login":"updater[bot]"}}]`)
 
 	got, err := repo.OpenPullRequest(context.Background(), "updater/go/compatible")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &PullRequest{Number: 7, Title: "t", Body: "b", URL: "https://example.com/7"}
+	want := &PullRequest{Author: "updater[bot]", Number: 7, Title: "t", Body: "b", URL: "https://example.com/7"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("OpenPullRequest() = %+v, want %+v", got, want)
 	}
