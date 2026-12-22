@@ -160,6 +160,16 @@ the repository is enough (GH_TOKEN, for instance from "gh auth token").`,
 					return errors.Join(runErr, fmt.Errorf("write the job summary: %w", err))
 				}
 			}
+			// What is appended to this file becomes the outputs of the step.
+			if path := os.Getenv("GITHUB_OUTPUT"); path != "" {
+				text, err := stepOutputs(outcomes)
+				if err == nil {
+					err = appendTo(path, text)
+				}
+				if err != nil {
+					return errors.Join(runErr, fmt.Errorf("write the step outputs: %w", err))
+				}
+			}
 			return runErr
 		},
 	}

@@ -56,9 +56,10 @@ func run(t *testing.T, args ...string) (string, error) {
 // runWith runs a command with the given environment variables set.
 func runWith(t *testing.T, env map[string]string, args ...string) (string, error) {
 	t.Helper()
-	// In GitHub Actions the tests must not write to the summary of the job
-	// that runs them.
+	// In GitHub Actions the tests must not write to the summary or the
+	// outputs of the job that runs them.
 	t.Setenv("GITHUB_STEP_SUMMARY", "")
+	t.Setenv("GITHUB_OUTPUT", "")
 	for name, value := range env {
 		t.Setenv(name, value)
 	}
