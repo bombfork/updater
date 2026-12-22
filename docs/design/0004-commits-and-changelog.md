@@ -77,5 +77,5 @@ visible in the changelog yet. Tracked in
 
 - Exact body format, which has to match what releaser ends up rendering.
 - Commit type and subject for the pull request about updater itself.
-- The scope of an instance at the repository root: `deps(go)`, with no
-  workspace segment, or an explicit name.
+- The scope of an instance at the repository root. The code uses the
+  packager alone, `deps(go)`; an explicit name has not been ruled out.
