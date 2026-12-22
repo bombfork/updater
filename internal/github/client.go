@@ -84,9 +84,15 @@ func (r *Repo) Branch(ctx context.Context, branch string) (*Branch, error) {
 // Commit is a commit of a branch, reduced to what tells its origin.
 type Commit struct {
 	SHA string
-	// Committer is the git committer, as "name <email>".
+	// Author and Committer are GitHub logins, empty when GitHub matches
+	// the commit to no account.
+	Author    string
 	Committer string
 }
+
+// WebFlow is the login GitHub commits under itself: commits created through
+// its API or its web interface have it as committer.
+const WebFlow = "web-flow"
 
 // CommitsAhead lists the commits that branch has and base does not, oldest
 // first.
@@ -99,10 +105,10 @@ func (r *Repo) CommitsAhead(ctx context.Context, base, branch string) ([]Commit,
 			return nil, fmt.Errorf("compare %s...%s: %w", base, branch, err)
 		}
 		for _, c := range comparison.Commits {
-			committer := c.GetCommit().GetCommitter()
 			commits = append(commits, Commit{
 				SHA:       c.GetSHA(),
-				Committer: fmt.Sprintf("%s <%s>", committer.GetName(), committer.GetEmail()),
+				Author:    c.GetAuthor().GetLogin(),
+				Committer: c.GetCommitter().GetLogin(),
 			})
 		}
 		if resp.NextPage == 0 {
@@ -215,6 +221,8 @@ func (r *Repo) DeleteBranch(ctx context.Context, branch string) error {
 
 // PullRequest is an open pull request.
 type PullRequest struct {
+	// Author is the login of the account that opened the pull request.
+	Author string
 	Number int
 	Title  string
 	Body   string
@@ -302,6 +310,7 @@ func (r *Repo) Comment(ctx context.Context, number int, body string) error {
 
 func convertPullRequest(pr *gh.PullRequest) *PullRequest {
 	return &PullRequest{
+		Author: pr.GetUser().GetLogin(),
 		Number: pr.GetNumber(),
 		Title:  pr.GetTitle(),
 		Body:   pr.GetBody(),
