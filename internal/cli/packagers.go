@@ -1,0 +1,24 @@
+package cli
+
+import (
+	"path/filepath"
+
+	"github.com/spf13/cobra"
+
+	"github.com/bombfork/updater/internal/packager"
+	"github.com/bombfork/updater/internal/packager/golang"
+)
+
+// packagers returns the packagers updater knows. Tests replace it.
+var packagers = func() []packager.Packager {
+	return []packager.Packager{golang.New()}
+}
+
+// repoRoot returns the absolute path given by the repo-root flag.
+func repoRoot(cmd *cobra.Command) (string, error) {
+	root, err := cmd.Flags().GetString(RepoRootFlag)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(root)
+}
