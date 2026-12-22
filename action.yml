@@ -1,0 +1,145 @@
+name: updater
+description: Keep dependencies up to date with pull requests. Downloads the bombfork/updater binary matching this action's version and runs it.
+author: bombfork
+
+inputs:
+  version:
+    description: |
+      Release tag of bombfork/updater to run (e.g. "v0.3.0"). Required when the
+      workflow pins this action to a commit SHA: the action cannot find the tag
+      of a SHA at runtime, and the download URL of the binary is built from the
+      tag. When unset, the tag is taken from the ref the action was checked out
+      at, which only works when `uses:` references a tag.
+    required: false
+    default: ''
+  app-id:
+    description: |
+      GitHub App ID. With `app-installation-id` and `app-private-key`, it
+      authenticates updater as a GitHub App installation. The app must be
+      installed on the repository with write access to contents and pull
+      requests. A GitHub App is required: the commits updater creates with the
+      installation token are attributed to the app and signed by GitHub.
+    required: true
+  app-installation-id:
+    description: GitHub App installation ID for the repository.
+    required: true
+  app-private-key:
+    description: GitHub App private key in PEM format. Pass it from a secret.
+    required: true
+  dry-run:
+    description: Set to "true" to show what would be done without writing to GitHub.
+    required: false
+    default: 'false'
+  working-directory:
+    description: Root of the repository to update.
+    required: false
+    default: ${{ github.workspace }}
+
+outputs:
+  opened:
+    description: URLs of the pull requests opened by this run, one per line. Empty when none was opened.
+    value: ${{ steps.run.outputs.opened }}
+  pull-requests:
+    description: URLs of all the pull requests updater left open after this run, one per line.
+    value: ${{ steps.run.outputs.pull-requests }}
+  results:
+    description: JSON array with one object per packager instance (scope, action, changes, and number and url of its pull request).
+    value: ${{ steps.run.outputs.results }}
+
+runs:
+  using: composite
+  steps:
+    - name: Validate authentication inputs
+      shell: bash
+      env:
+        APP_ID: ${{ inputs.app-id }}
+        APP_INST_ID: ${{ inputs.app-installation-id }}
+        APP_PEM: ${{ inputs.app-private-key }}
+      run: |
+        set -euo pipefail
+        # `required: true` does not fail the run when the caller passes an
+        # empty expression, such as an unset variable or secret.
+        if [[ -z "${APP_ID}" || -z "${APP_INST_ID}" || -z "${APP_PEM}" ]]; then
+          echo "::error::updater: app-id, app-installation-id and app-private-key must all be set" >&2
+          exit 1
+        fi
+
+    - name: Resolve action version
+      id: version
+      shell: bash
+      env:
+        VERSION_INPUT: ${{ inputs.version }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        # The directory an action is checked out in is named after its ref.
+        # github.action_ref is not reliable inside composite actions.
+        ref="${VERSION_INPUT:-$(basename "${ACTION_PATH}")}"
+        if [[ ! "${ref}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+          echo "::error::updater: cannot tell which release to run from '${ref}': set the version input, or reference the action by tag" >&2
+          exit 1
+        fi
+        echo "version=${ref}" >> "${GITHUB_OUTPUT}"
+
+    - name: Resolve platform
+      id: platform
+      shell: bash
+      run: |
+        set -euo pipefail
+        case "${RUNNER_OS}" in
+          Linux)   os=linux ;;
+          macOS)   os=darwin ;;
+          Windows) os=windows ;;
+          *) echo "::error::updater: unsupported runner OS ${RUNNER_OS}" >&2; exit 1 ;;
+        esac
+        case "${RUNNER_ARCH}" in
+          X64)   arch=amd64 ;;
+          ARM64) arch=arm64 ;;
+          *) echo "::error::updater: unsupported runner architecture ${RUNNER_ARCH}" >&2; exit 1 ;;
+        esac
+        echo "os=${os}" >> "${GITHUB_OUTPUT}"
+        echo "arch=${arch}" >> "${GITHUB_OUTPUT}"
+
+    - name: Restore updater binary from cache
+      id: cache
+      uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5
+      with:
+        path: ${{ runner.tool_cache }}/updater/${{ steps.version.outputs.version }}
+        key: updater-${{ steps.version.outputs.version }}-${{ steps.platform.outputs.os }}-${{ steps.platform.outputs.arch }}
+
+    - name: Download updater binary
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+        OS: ${{ steps.platform.outputs.os }}
+        ARCH: ${{ steps.platform.outputs.arch }}
+        TOOL_CACHE: ${{ runner.tool_cache }}
+      run: |
+        set -euo pipefail
+        dest="${TOOL_CACHE}/updater/${VERSION}"
+        archive="${RUNNER_TEMP}/updater.tar.gz"
+        mkdir -p "${dest}"
+        url="https://github.com/bombfork/updater/releases/download/${VERSION}/updater_${OS}_${ARCH}.tar.gz"
+        echo "Downloading ${url}"
+        curl --fail --location --silent --show-error --output "${archive}" "${url}"
+        tar -xzf "${archive}" -C "${dest}"
+        rm -f "${archive}"
+
+    - name: Run updater
+      id: run
+      shell: bash
+      env:
+        GH_TKN_APP_ID: ${{ inputs.app-id }}
+        GH_TKN_APP_INST_ID: ${{ inputs.app-installation-id }}
+        GH_TKN_APP_PRIVATE_KEY: ${{ inputs.app-private-key }}
+        UPDATER_DIR: ${{ runner.tool_cache }}/updater/${{ steps.version.outputs.version }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        REPO_ROOT: ${{ inputs.working-directory }}
+      run: |
+        set -euo pipefail
+        args=(run --repo-root "${REPO_ROOT}")
+        if [[ "${DRY_RUN}" == "true" ]]; then
+          args+=(--dry-run)
+        fi
+        "${UPDATER_DIR}/updater" "${args[@]}"

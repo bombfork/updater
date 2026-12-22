@@ -52,6 +52,57 @@ GH_TOKEN=$(gh auth token) updater run --dry-run
 
 All commands take `--repo-root` (default `.`). The design is described in [docs/design](docs/design/README.md).
 
+## GitHub Action
+
+The action downloads the released `updater` binary and runs `updater run`. It does not install the packagers: set up what your repository uses (here, Go) before it.
+
+```yaml
+name: updater
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 0 * * 6'
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+      - uses: bombfork/updater@v0.3.0
+        id: updater
+        with:
+          app-id: ${{ vars.MAINTENANCE_APP_ID }}
+          app-installation-id: ${{ vars.MAINTENANCE_APP_INST_ID }}
+          app-private-key: ${{ secrets.MAINTENANCE_APP_PEM }}
+      - name: Announce new pull requests
+        if: steps.updater.outputs.opened != ''
+        env:
+          OPENED: ${{ steps.updater.outputs.opened }}
+        run: echo "${OPENED}"
+```
+
+The workflow token needs no write permission: updater authenticates as the GitHub App.
+
+| Input | Default | |
+|---|---|---|
+| `app-id`, `app-installation-id`, `app-private-key` | required | GitHub App credentials |
+| `version` | the tag in `uses:` | Release to run. Required when `uses:` pins the action to a commit SHA: `uses: bombfork/updater@<sha>` with `version: v0.3.0` |
+| `dry-run` | `false` | `true` to write nothing to GitHub |
+| `working-directory` | the workspace | Root of the repository to update |
+
+| Output | |
+|---|---|
+| `opened` | URLs of the pull requests opened by this run, one per line; empty when none |
+| `pull-requests` | URLs of all the pull requests updater left open, one per line |
+| `results` | JSON array, one object per instance: `scope`, `action`, `changes`, and `number` and `url` of its pull request |
+
 ## Development
 
 ```bash
