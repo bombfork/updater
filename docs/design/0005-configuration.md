@@ -6,6 +6,9 @@ The configuration file is `.github/updater.yaml`, next to releaser's
 `.github/releaser.yaml`. It is generated from what updater detects in the
 repository, then kept up to date by updater itself.
 
+Everything is expressed per packager instance (see 0003): a Go module, a
+Cargo workspace. Below, "packager" stands for one instance.
+
 - updater detects the packagers in use and writes them to the configuration.
 - When a later run detects a packager that the configuration does not know,
   updater proposes the configuration change in its own pull request (see
