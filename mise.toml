@@ -2,6 +2,7 @@
 go = "latest"
 golangci-lint = "latest"
 gotestsum = "latest"
+hk = "latest"
 
 [tasks.build]
 description = "build the updater binary"
@@ -30,6 +31,18 @@ run = 'go test -coverprofile=coverage.out ./... >/dev/null 2>&1; go tool cover -
 [tasks.check]
 description = "run format, lint, build, test"
 depends = ["format", "lint", "build", "test"]
+
+[tasks.ci]
+description = "run lint, build, test without modifying files"
+depends = ["lint", "build", "test"]
+
+[tasks."commits:check"]
+description = "check that commits follow Conventional Commits; pass a range after --, default origin/main..HEAD"
+run = "scripts/check-commits.sh"
+
+[tasks."commits:test"]
+description = "run the ci task on every commit; pass a range after --, default origin/main..HEAD"
+run = "scripts/test-commits.sh"
 
 [tasks.package]
 description = "build cross-platform release archives under dist/ (no release creation)"
