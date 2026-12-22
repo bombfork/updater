@@ -1,0 +1,300 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// api is a fake GitHub API: canned JSON answers per "METHOD /path", and a
+// record of the request bodies received.
+type api struct {
+	t      *testing.T
+	mux    *http.ServeMux
+	bodies map[string][]string
+}
+
+func newAPI(t *testing.T) (*api, *Repo) {
+	t.Helper()
+	a := &api{t: t, mux: http.NewServeMux(), bodies: map[string][]string{}}
+	server := httptest.NewServer(a.mux)
+	t.Cleanup(server.Close)
+	repo, err := newRepoAt("acme", "app", server.Client(), server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a, repo
+}
+
+// on answers pattern ("METHOD /repos/acme/app/...") with status and body.
+func (a *api) on(pattern string, status int, body string) {
+	a.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		received, err := io.ReadAll(r.Body)
+		if err != nil {
+			a.t.Error(err)
+		}
+		a.bodies[pattern] = append(a.bodies[pattern], string(received))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		if _, err := io.WriteString(w, body); err != nil {
+			a.t.Error(err)
+		}
+	})
+}
+
+// sent decodes the only request body received for pattern.
+func (a *api) sent(pattern string) map[string]any {
+	a.t.Helper()
+	bodies := a.bodies[pattern]
+	if len(bodies) != 1 {
+		a.t.Fatalf("%s: got %d requests, want 1", pattern, len(bodies))
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal([]byte(bodies[0]), &decoded); err != nil {
+		a.t.Fatalf("%s: body %q: %v", pattern, bodies[0], err)
+	}
+	return decoded
+}
+
+const notFound = `{"message":"Not Found"}`
+
+func TestDefaultBranch(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("GET /repos/acme/app", 200, `{"default_branch":"trunk"}`)
+
+	got, err := repo.DefaultBranch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "trunk" {
+		t.Errorf("DefaultBranch() = %q, want %q", got, "trunk")
+	}
+}
+
+func TestBranch(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("GET /repos/acme/app/git/ref/heads/updater/go/compatible", 200, `{"object":{"sha":"c1"}}`)
+	a.on("GET /repos/acme/app/git/commits/c1", 200, `{"sha":"c1","tree":{"sha":"t1"},"parents":[{"sha":"p1"}]}`)
+
+	got, err := repo.Branch(context.Background(), "updater/go/compatible")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &Branch{SHA: "c1", TreeSHA: "t1", Parents: []string{"p1"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Branch() = %+v, want %+v", got, want)
+	}
+}
+
+func TestBranchNotFound(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("GET /repos/acme/app/git/ref/heads/missing", 404, notFound)
+
+	if _, err := repo.Branch(context.Background(), "missing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestCommitsAhead(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("GET /repos/acme/app/compare/{basehead...}", 200, `{"commits":[
+		{"sha":"c1","commit":{"committer":{"name":"updater[bot]","email":"bot@example.com"}}},
+		{"sha":"c2","commit":{"committer":{"name":"Ada","email":"ada@example.com"}}}
+	]}`)
+
+	got, err := repo.CommitsAhead(context.Background(), "main", "updater/go/compatible")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Commit{
+		{SHA: "c1", Committer: "updater[bot] <bot@example.com>"},
+		{SHA: "c2", Committer: "Ada <ada@example.com>"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CommitsAhead() = %+v, want %+v", got, want)
+	}
+}
+
+func TestCreateTree(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("GET /repos/acme/app/git/commits/p1", 200, `{"sha":"p1","tree":{"sha":"base"}}`)
+	a.on("POST /repos/acme/app/git/blobs", 201, `{"sha":"blob1"}`)
+	a.on("POST /repos/acme/app/git/trees", 201, `{"sha":"t2"}`)
+
+	got, err := repo.CreateTree(context.Background(), "p1", []FileChange{
+		{Path: "go.mod", Content: []byte("module x\n")},
+		{Path: "scripts/run.sh", Content: []byte("#!/bin/sh\n"), Executable: true},
+		{Path: "vendor/old.go", Delete: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "t2" {
+		t.Errorf("CreateTree() = %q, want %q", got, "t2")
+	}
+
+	if n := len(a.bodies["POST /repos/acme/app/git/blobs"]); n != 2 {
+		t.Errorf("created %d blobs, want 2", n)
+	}
+	tree := a.sent("POST /repos/acme/app/git/trees")
+	if tree["base_tree"] != "base" {
+		t.Errorf("base_tree = %v, want %q", tree["base_tree"], "base")
+	}
+	want := []any{
+		map[string]any{"path": "go.mod", "mode": "100644", "type": "blob", "sha": "blob1"},
+		map[string]any{"path": "scripts/run.sh", "mode": "100755", "type": "blob", "sha": "blob1"},
+		// A null SHA is what deletes the path.
+		map[string]any{"path": "vendor/old.go", "mode": "100644", "type": "blob", "sha": nil},
+	}
+	if !reflect.DeepEqual(tree["tree"], want) {
+		t.Errorf("tree entries = %v, want %v", tree["tree"], want)
+	}
+}
+
+func TestCreateTreeWithoutFiles(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("GET /repos/acme/app/git/commits/p1", 200, `{"sha":"p1","tree":{"sha":"base"}}`)
+
+	got, err := repo.CreateTree(context.Background(), "p1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "base" {
+		t.Errorf("CreateTree() = %q, want the parent tree %q", got, "base")
+	}
+}
+
+func TestCreateCommitLeavesIdentityToGitHub(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("POST /repos/acme/app/git/commits", 201, `{"sha":"c9"}`)
+
+	got, err := repo.CreateCommit(context.Background(), "p1", "t2", "deps(go): bump go deps\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "c9" {
+		t.Errorf("CreateCommit() = %q, want %q", got, "c9")
+	}
+	sent := a.sent("POST /repos/acme/app/git/commits")
+	want := map[string]any{
+		"message": "deps(go): bump go deps\n",
+		"tree":    "t2",
+		"parents": []any{"p1"},
+	}
+	if !reflect.DeepEqual(sent, want) {
+		t.Errorf("commit payload = %v, want %v", sent, want)
+	}
+}
+
+func TestSetBranchCreates(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("GET /repos/acme/app/git/ref/heads/updater/go/compatible", 404, notFound)
+	a.on("POST /repos/acme/app/git/refs", 201, `{}`)
+
+	if err := repo.SetBranch(context.Background(), "updater/go/compatible", "c9"); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"ref": "refs/heads/updater/go/compatible", "sha": "c9"}
+	if sent := a.sent("POST /repos/acme/app/git/refs"); !reflect.DeepEqual(sent, want) {
+		t.Errorf("payload = %v, want %v", sent, want)
+	}
+}
+
+func TestSetBranchForcesExisting(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("GET /repos/acme/app/git/ref/heads/updater/go/compatible", 200, `{"object":{"sha":"old"}}`)
+	a.on("PATCH /repos/acme/app/git/refs/heads/updater/go/compatible", 200, `{}`)
+
+	if err := repo.SetBranch(context.Background(), "updater/go/compatible", "c9"); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"sha": "c9", "force": true}
+	if sent := a.sent("PATCH /repos/acme/app/git/refs/heads/updater/go/compatible"); !reflect.DeepEqual(sent, want) {
+		t.Errorf("payload = %v, want %v", sent, want)
+	}
+}
+
+func TestDeleteBranchAlreadyGone(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("DELETE /repos/acme/app/git/refs/heads/gone", 422, `{"message":"Reference does not exist"}`)
+
+	if err := repo.DeleteBranch(context.Background(), "gone"); err != nil {
+		t.Errorf("DeleteBranch() = %v, want nil", err)
+	}
+}
+
+func TestOpenPullRequest(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("GET /repos/acme/app/pulls", 200, `[{"number":7,"title":"t","body":"b","html_url":"https://example.com/7"}]`)
+
+	got, err := repo.OpenPullRequest(context.Background(), "updater/go/compatible")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &PullRequest{Number: 7, Title: "t", Body: "b", URL: "https://example.com/7"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("OpenPullRequest() = %+v, want %+v", got, want)
+	}
+}
+
+func TestOpenPullRequestNotFound(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("GET /repos/acme/app/pulls", 200, `[]`)
+
+	if _, err := repo.OpenPullRequest(context.Background(), "updater/go/compatible"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestPullRequestWrites(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("POST /repos/acme/app/pulls", 201, `{"number":8,"html_url":"https://example.com/8"}`)
+	a.on("PATCH /repos/acme/app/pulls/8", 200, `{}`)
+	a.on("POST /repos/acme/app/issues/8/comments", 201, `{}`)
+	ctx := context.Background()
+
+	pr, err := repo.CreatePullRequest(ctx, "updater/go/compatible", "main", "title", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pr.Number != 8 {
+		t.Errorf("created #%d, want #8", pr.Number)
+	}
+	want := map[string]any{"title": "title", "body": "body", "head": "updater/go/compatible", "base": "main"}
+	if sent := a.sent("POST /repos/acme/app/pulls"); !reflect.DeepEqual(sent, want) {
+		t.Errorf("create payload = %v, want %v", sent, want)
+	}
+
+	if err := repo.ClosePullRequest(ctx, 8); err != nil {
+		t.Fatal(err)
+	}
+	if sent := a.sent("PATCH /repos/acme/app/pulls/8"); !reflect.DeepEqual(sent, map[string]any{"state": "closed"}) {
+		t.Errorf("close payload = %v", sent)
+	}
+
+	if err := repo.Comment(ctx, 8, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if sent := a.sent("POST /repos/acme/app/issues/8/comments"); !reflect.DeepEqual(sent, map[string]any{"body": "hello"}) {
+		t.Errorf("comment payload = %v", sent)
+	}
+}
+
+func TestComments(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("GET /repos/acme/app/issues/8/comments", 200, `[{"body":"one"},{"body":"two"}]`)
+
+	got, err := repo.Comments(context.Background(), 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "one,two" {
+		t.Errorf("Comments() = %q", got)
+	}
+}
