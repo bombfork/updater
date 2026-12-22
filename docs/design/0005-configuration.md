@@ -2,7 +2,8 @@
 
 ## Decision
 
-The configuration file is generated from what updater detects in the
+The configuration file is `.github/updater.yaml`, next to releaser's
+`.github/releaser.yaml`. It is generated from what updater detects in the
 repository, then kept up to date by updater itself.
 
 - updater detects the packagers in use and writes them to the configuration.
@@ -12,8 +13,32 @@ repository, then kept up to date by updater itself.
   merged.
 - The configuration can:
   - disable a packager explicitly,
-  - pin dependencies, per packager, so that updater leaves them alone,
+  - pin dependencies, per packager,
+  - refuse majors for given dependencies, per packager,
   - override the post-update command of a packager (see 0002).
+
+## Pins and refused majors
+
+Two separate settings, both per packager and per dependency:
+
+- **Pin**: the dependency is frozen. updater does not update it at all,
+  neither in the compatible pull request nor through a major pull request.
+- **No major**: updater never opens a major pull request for the dependency.
+  Compatible updates still apply.
+
+The second one is what a major pull request points to in its description
+(see 0003): it is the way to refuse a major for good.
+
+Sketch, key names not final:
+
+```yaml
+packagers:
+  go:
+    pin:
+      - github.com/example/frozen
+    no_major:
+      - github.com/google/go-github
+```
 
 ## Why
 
@@ -26,10 +51,9 @@ repository, then kept up to date by updater itself.
 
 ## Open
 
-- File location and schema. releaser uses `.github/releaser.yaml`;
-  `.github/updater.yaml` would mirror it.
-- Pin semantics: frozen at the current version, or only held back from
-  majors. Both are probably needed.
+- The schema, including the key names sketched above.
+- Whether a refused major is refused for every future major or only up to a
+  given one.
 - Whether one repository can hold several instances of the same packager
   (several Go modules, a Cargo workspace next to a standalone crate) and how
   the configuration names them.
