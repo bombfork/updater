@@ -1,8 +1,11 @@
 name: updater
 
 # Runs updater on its own repository: built from the checked out commit, or
-# through the action with a released binary.
+# through the action with a released binary. The weekly run builds from
+# source, so it exercises what is on the default branch.
 on:
+  schedule:
+    - cron: '0 2 * * 6'  # Every Saturday at 02:00 UTC
   workflow_dispatch:
     inputs:
       dry_run:
@@ -25,7 +28,8 @@ permissions:
 
 jobs:
   source:
-    if: inputs.released_version == ''
+    # A scheduled run has no inputs.
+    if: ${{ !inputs.released_version }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
