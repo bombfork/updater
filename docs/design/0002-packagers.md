@@ -15,7 +15,9 @@ files. It does not reimplement version resolution.
 
 - **Detection**: is this packager used in the repository, and where.
 - **Snapshot**: the current dependencies with their versions, and for each
-  whether it is direct or transitive.
+  whether it is direct or transitive. The snapshot also holds the platform
+  requirements of the instance, when the packager has them: the language or
+  toolchain version it needs.
 - **Compatible update**: move everything to the newest versions that stay in
   the compatible range.
 - **Major listing**: the dependencies for which a newer major exists.
@@ -47,6 +49,25 @@ is the only source: pinned action SHAs in workflow files, tools in
 The second snapshot is taken after the post-update command, so that it
 describes what the repository really ends up with.
 
+## Platform requirements
+
+Updating dependencies can raise the version of the language an instance
+requires: in Go, a dependency that needs a newer Go raises the `go` line of
+`go.mod`. For a library this is the change that matters most, since it is
+imposed on everyone who uses it.
+
+Platform requirements are therefore part of the snapshot, like
+dependencies, and a change is reported the same way, at the top of the
+list:
+
+```
+- go 1.21.0 -> 1.23.0
+- golang.org/x/sys v0.30.0 -> v0.51.0
+```
+
+updater reports the raise, it does not prevent it. Refusing one is a matter
+of pinning the dependency that causes it (see 0005).
+
 ## Updates a packager cannot do alone
 
 Some updates need changes outside the packager's files. In Go, a new major
@@ -75,7 +96,7 @@ with `.` or `_`) are not searched.
 
 | Step | Command |
 |---|---|
-| Snapshot | `go list -mod=mod -m -json all` |
+| Snapshot | `go mod edit -json` for the `go` and `toolchain` lines, `go list -mod=mod -m -json all` for the modules |
 | Compatible update | `go get -u -t ./...` |
 | Post-update | `go mod tidy`, then `go mod vendor` if the module vendors its dependencies |
 
@@ -89,8 +110,6 @@ modules that `go.mod` does not name.
   in it yet.
 - Go: modules that are part of a `go.work` workspace are handled one by one,
   which has not been tried on a real workspace.
-- Go: `go get` can raise the `go` directive of `go.mod`. This is not a
-  dependency of the snapshot, so it would not be reported.
 - How majors are discovered for each packager. Cargo can report newer
   incompatible versions; Go needs to query for the next module path.
 - Whether a dependency whose update did not survive the post-update command

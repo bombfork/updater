@@ -49,6 +49,28 @@ func TestDiff(t *testing.T) {
 	}
 }
 
+func TestDiffPutsPlatformFirst(t *testing.T) {
+	before := Snapshot{
+		{Name: "toolchain", Version: "go1.27.4", Platform: true},
+		{Name: "go", Version: "1.21.0", Platform: true},
+		{Name: "example.com/a", Version: "v1.0.0"},
+	}
+	after := Snapshot{
+		{Name: "toolchain", Version: "go1.27.5", Platform: true},
+		{Name: "go", Version: "1.23.0", Platform: true},
+		{Name: "example.com/a", Version: "v1.1.0"},
+	}
+
+	want := []Change{
+		{Name: "go", From: "1.21.0", To: "1.23.0", Platform: true},
+		{Name: "toolchain", From: "go1.27.4", To: "go1.27.5", Platform: true},
+		{Name: "example.com/a", From: "v1.0.0", To: "v1.1.0"},
+	}
+	if got := Diff(before, after); !reflect.DeepEqual(got, want) {
+		t.Errorf("Diff() =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
 func TestDiffNoChange(t *testing.T) {
 	snapshot := Snapshot{{Name: "example.com/a", Version: "v1.0.0"}}
 	if got := Diff(snapshot, snapshot); len(got) != 0 {

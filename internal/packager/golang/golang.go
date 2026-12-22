@@ -86,17 +86,43 @@ type module struct {
 	Indirect bool
 }
 
-// Snapshot implements packager.Packager with `go list -m -json all`, the
+// modFile is the part of `go mod edit -json` output that a snapshot needs.
+type modFile struct {
+	Go        string
+	Toolchain string
+}
+
+// Snapshot implements packager.Packager. The go and toolchain lines of go.mod
+// come from `go mod edit -json`, the modules from `go list -m -json all`, the
 // module graph as the go command resolves it.
 func (p *Packager) Snapshot(ctx context.Context, root string, instance packager.Instance) (packager.Snapshot, error) {
+	dir := dirOf(root, instance)
+
+	// An update can raise the go line, which is the minimum Go version of
+	// everyone who imports the module.
+	out, err := p.Runner.Run(ctx, dir, "go", "mod", "edit", "-json")
+	if err != nil {
+		return nil, fmt.Errorf("snapshot %s: %w", instance.Scope(), err)
+	}
+	var file modFile
+	if err := json.Unmarshal(out, &file); err != nil {
+		return nil, fmt.Errorf("snapshot %s: parse go mod edit output: %w", instance.Scope(), err)
+	}
+	var snapshot packager.Snapshot
+	if file.Go != "" {
+		snapshot = append(snapshot, packager.Dependency{Name: "go", Version: file.Go, Platform: true})
+	}
+	if file.Toolchain != "" {
+		snapshot = append(snapshot, packager.Dependency{Name: "toolchain", Version: file.Toolchain, Platform: true})
+	}
+
 	// -mod=mod: with a vendor directory the go command otherwise refuses to
 	// list all modules.
-	out, err := p.Runner.Run(ctx, dirOf(root, instance), "go", "list", "-mod=mod", "-m", "-json", "all")
+	out, err = p.Runner.Run(ctx, dir, "go", "list", "-mod=mod", "-m", "-json", "all")
 	if err != nil {
 		return nil, fmt.Errorf("snapshot %s: %w", instance.Scope(), err)
 	}
 
-	var snapshot packager.Snapshot
 	// The output is a stream of JSON objects, not an array.
 	decoder := json.NewDecoder(bytes.NewReader(out))
 	for {
