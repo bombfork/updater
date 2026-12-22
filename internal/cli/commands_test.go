@@ -50,6 +50,18 @@ func withPackagers(t *testing.T, list ...packager.Packager) {
 
 func run(t *testing.T, args ...string) (string, error) {
 	t.Helper()
+	return runWith(t, nil, args...)
+}
+
+// runWith runs a command with the given environment variables set.
+func runWith(t *testing.T, env map[string]string, args ...string) (string, error) {
+	t.Helper()
+	// In GitHub Actions the tests must not write to the summary of the job
+	// that runs them.
+	t.Setenv("GITHUB_STEP_SUMMARY", "")
+	for name, value := range env {
+		t.Setenv(name, value)
+	}
 	root := NewRootCommand()
 	var out bytes.Buffer
 	root.SetOut(&out)

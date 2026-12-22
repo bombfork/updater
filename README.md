@@ -34,6 +34,8 @@ On each run, `updater run`:
 - closes it and removes the branch when nothing is left to update,
 - leaves it alone when someone else pushed commits to the branch, until the pull request is closed.
 
+In GitHub Actions, the run is also reported in the job summary: one line per instance with its pull request, and in a dry run the commit messages that would be used.
+
 ### Credentials
 
 `updater run` creates its commits through the GitHub API as a GitHub App, so that GitHub signs them. It reads the app credentials from `GH_TKN_APP_ID`, `GH_TKN_APP_INST_ID` and `GH_TKN_APP_PRIVATE_KEY`. The app needs write access to contents and pull requests.
