@@ -35,6 +35,25 @@ next run.
 Why: rebuilding the branch would destroy the fix someone pushed, typically
 the manual part of a major update.
 
+How updater tells: the first commit of a rolling branch is always made by
+updater, since updater creates the branch. Any later commit whose committer
+differs from the committer of that first commit means the branch has been
+modified. No identity has to be configured for the comparison.
+
+## Major pull requests closed without merging
+
+A major pull request that is closed without being merged is opened again on
+the next run, as long as the major is still available. Closing is not a way
+to refuse a major.
+
+The description of every major pull request says so, and gives the exact
+configuration lines that stop updater from proposing majors for that
+dependency (see 0005), ready to copy.
+
+Why: a refusal recorded in the configuration is visible and reviewable. A
+closed pull request is neither, and remembering it would need state that
+updater does not otherwise keep.
+
 ## Majors that do not build
 
 A major update that breaks the build is still opened. updater does the
@@ -49,10 +68,8 @@ packager fits: packagers are independent of each other.
 
 ## Open
 
-- How updater recognizes its own commits on a branch (author identity,
-  trailer, or comparison with what it would generate).
 - The comment on a touched pull request: posted once, or refreshed on each
   run.
-- When a major pull request is closed by a human without merging: whether
-  updater reopens it on the next run or treats it as a refusal that has to
-  be recorded in the configuration (see 0005).
+- A branch whose first commit was rewritten by a human (amend, rebase): its
+  committer is no longer updater's, so the comparison above has no reference
+  left. Comparing against updater's own identity would cover it.
