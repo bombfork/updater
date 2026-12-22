@@ -1,0 +1,35 @@
+name: updater
+
+# Runs updater on its own repository, built from the checked out commit.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Show what would be done without writing to GitHub'
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+# updater authenticates as the maintenance GitHub App, not with the workflow
+# token.
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: mise run build
+      - name: Run updater
+        env:
+          GH_TKN_APP_ID: ${{ vars.MAINTENANCE_APP_ID }}
+          GH_TKN_APP_INST_ID: ${{ vars.MAINTENANCE_APP_INST_ID }}
+          GH_TKN_APP_PRIVATE_KEY: ${{ secrets.MAINTENANCE_APP_PEM }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: ./updater run $DRY_RUN
