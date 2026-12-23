@@ -278,6 +278,11 @@ alternative, listing no major, would let a repository miss all of them
 without a sign, which is the same reason a major that cannot be applied
 fails the run (see 0003).
 
+A major is something released. Pre-releases are left out everywhere, and
+for Go that takes a check: for a module path that only has pre-releases,
+the go command resolves `latest` to the newest of them, which would
+otherwise make an unreleased `v6` look like a major to move to.
+
 updater goes straight to the newest major. One pull request per major in
 between would mean many pull requests for a dependency that is far behind,
 none of which is the one to merge.

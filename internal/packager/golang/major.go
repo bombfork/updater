@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"golang.org/x/mod/module"
+	"golang.org/x/mod/semver"
 
 	"github.com/bombfork/updater/internal/packager"
 )
@@ -93,9 +94,18 @@ func (p *Packager) Majors(ctx context.Context, root string, instance packager.In
 		if !ok {
 			continue
 		}
+		// Every following path that exists is looked at, and the newest
+		// one with a release is kept: a major that only has pre-releases
+		// is not proposed, and does not hide a released one after it.
 		newest := current.major
-		for p.exists(ctx, dir, current.at(newest+1)) {
-			newest++
+		for next := current.major + 1; ; next++ {
+			version, exists := p.latest(ctx, dir, current.at(next))
+			if !exists {
+				break
+			}
+			if released(version) {
+				newest = next
+			}
 		}
 		if newest > current.major {
 			majors = append(majors, packager.Major{
@@ -109,12 +119,28 @@ func (p *Packager) Majors(ctx context.Context, root string, instance packager.In
 	return majors, nil
 }
 
-// exists reports whether a module path has a released version. The go
-// command fails for a path that does not exist, and also when it cannot
-// reach the module proxy: in both cases there is no major to propose.
-func (p *Packager) exists(ctx context.Context, dir, path string) bool {
-	_, err := p.Runner.Run(ctx, dir, "go", "list", "-mod=mod", "-m", "-json", path+"@latest")
-	return err == nil
+// latest returns the version the go command resolves "latest" to for a
+// module path, and false when the path has no version at all. The go command
+// fails for a path that does not exist, and also when it cannot reach the
+// module proxy: in both cases there is no major to propose.
+func (p *Packager) latest(ctx context.Context, dir, path string) (string, bool) {
+	out, err := p.Runner.Run(ctx, dir, "go", "list", "-mod=mod", "-m", "-json", path+"@latest")
+	if err != nil {
+		return "", false
+	}
+	var listed struct{ Version string }
+	if err := json.Unmarshal(out, &listed); err != nil {
+		return "", false
+	}
+	return listed.Version, true
+}
+
+// released reports whether a version is a release. For a module path that
+// only has pre-releases, "latest" is the newest of them: v6.0.0-beta.2 is
+// not something to move a repository to. Pseudo-versions, which stand for a
+// commit, are pre-releases too.
+func released(version string) bool {
+	return semver.IsValid(version) && semver.Prerelease(version) == ""
 }
 
 // UpdateMajor implements packager.MajorUpdater. The new major is required
