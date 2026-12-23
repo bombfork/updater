@@ -136,7 +136,7 @@ the repository is enough (GH_TOKEN, for instance from "gh auth token").`,
 					return err
 				}
 			}
-			plan, err := planFor(root)
+			plan, configuration, err := planFor(root)
 			if err != nil {
 				return err
 			}
@@ -144,6 +144,15 @@ the repository is enough (GH_TOKEN, for instance from "gh auth token").`,
 				return err
 			}
 			outcomes, runErr := rolling.Compatible(ctx, root, plan.Targets, env.Worktree, env.Sync)
+			// A repository without configuration file has nothing to add
+			// instances to: everything detected is managed.
+			if runErr == nil && configuration != nil {
+				var own rolling.InstanceOutcome
+				own, runErr = rolling.Configuration(ctx, env.Sync, configuration, plan.Unknown)
+				if own.Action != rolling.None {
+					outcomes = append(outcomes, own)
+				}
+			}
 			for _, outcome := range outcomes {
 				text := describe(outcome, dryRun)
 				// A dry run is the only place to read the message before it is
