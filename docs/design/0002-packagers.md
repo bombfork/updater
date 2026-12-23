@@ -205,10 +205,43 @@ Two more rules:
   date in the repositories that use it, with no special case.
 - **Generated files are left alone.** A file whose first lines say
   "Do not edit by hand" belongs to the tool that writes it, as the workflow
-  of releaser does.
+  of releaser does. Keeping those up to date is the job of the packager for
+  generated workflows, below.
 
 Changing workflow files through the API requires the `workflows` permission
 on the GitHub App, in addition to contents and pull requests.
+
+## Generated workflows
+
+In `internal/packager/generated`. Some workflows are written by a tool and
+say so: the release workflow of `releaser generate` starts with "Generated
+by bombfork releaser. Do not edit by hand". The actions packager leaves
+such files alone, and rightly: the pin of the generator has two halves that
+must match, and a new version can change the rest of the file. The only safe
+update is to run the new version's generator again.
+
+The tool cannot do it for itself. In a repository, the binary that runs is
+the pinned, older one, and it cannot write the workflow of a newer version.
+
+| | |
+|---|---|
+| Instance | the repository, when a workflow carries the marker of a known generator. Each generator is a packager of its own, named after it: `releaser` |
+| Snapshot | the generator, at the version the workflow pins: `bombfork/releaser v0.15.0`. Read from the `uses:` line, the same way the actions packager reads pins |
+| Compatible update | when the generator has a newer release on the same major, `mise x github:bombfork/releaser@<version> -- releaser generate` |
+| Post-update | none |
+
+Why mise runs the generator: it downloads the release, checks it and puts
+it in PATH for one command, which updater would otherwise have to do
+itself. mise is therefore required where updater runs on a repository with
+such a workflow; without it the update fails and says so.
+
+The generator runs without the credentials of updater in its environment.
+It writes files and has no use for them.
+
+Generators are listed in the code, with their marker, the action they pin,
+and how to run them. The workflow written by `updater generate` is not one
+of them: it belongs to the repository (see 0001) and its pins are ordinary
+ones.
 
 ## Major updates
 
@@ -253,6 +286,8 @@ none of which is the one to merge.
 
 - Cargo majors only look at crates.io. A crate from another registry or
   from git is never proposed.
+- Generated workflows have no major updates: a generator that moves to a
+  new major is not proposed.
 - mise has no major updates. Moving a tool past what `mise.toml` asks for
   rewrites `mise.toml`, and an exact version there can be tied to another
   file, as hk's is to `hk.pkl`.
