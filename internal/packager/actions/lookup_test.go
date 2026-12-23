@@ -54,3 +54,37 @@ func TestExact(t *testing.T) {
 		t.Error("Exact() with an unknown tag: want an error")
 	}
 }
+
+func TestPinned(t *testing.T) {
+	tests := []struct {
+		line    string
+		action  string
+		version string
+		ok      bool
+	}{
+		{"        uses: bombfork/releaser@" + shaOld + " # v0.15.0", "bombfork/releaser", "v0.15.0", true},
+		{"      - uses: actions/checkout@v6", "actions/checkout", "v6", true},
+		{"      - uses: example/branch@main", "", "", false},
+		{"      - run: echo", "", "", false},
+	}
+	for _, tt := range tests {
+		action, version, ok := Pinned(tt.line)
+		if action != tt.action || version != tt.version || ok != tt.ok {
+			t.Errorf("Pinned(%q) = %q, %q, %v; want %q, %q, %v", tt.line, action, version, ok, tt.action, tt.version, tt.ok)
+		}
+	}
+}
+
+func TestNewerInMajor(t *testing.T) {
+	tags := []Tag{{Name: "v1.0.0"}, {Name: "v0.16.0"}, {Name: "v0.15.0"}, {Name: "v0.16.1-rc.1"}}
+
+	if got, ok := NewerInMajor(tags, "v0.15.0"); !ok || got != "v0.16.0" {
+		t.Errorf("NewerInMajor(v0.15.0) = %q, %v; want v0.16.0", got, ok)
+	}
+	if got, ok := NewerInMajor(tags, "v0.16.0"); ok {
+		t.Errorf("NewerInMajor(v0.16.0) = %q, want none: v1.0.0 is another major", got)
+	}
+	if got, ok := NewerInMajor(tags, "v2.0.0"); ok {
+		t.Errorf("NewerInMajor(v2.0.0) = %q, want none", got)
+	}
+}

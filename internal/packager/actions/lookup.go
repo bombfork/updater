@@ -62,3 +62,25 @@ func Exact(repo, tag string, tags []Tag) (Reference, error) {
 	}
 	return Reference{}, fmt.Errorf("%s has no tag %s", repo, tag)
 }
+
+// Pinned reads a `uses:` line and returns the action it references and the
+// version it is pinned to: the tag, or the one in the comment that follows a
+// commit. It reports false for other lines and for references without a
+// version.
+func Pinned(line string) (action, version string, ok bool) {
+	p, _, ok := parsePin(line)
+	if !ok {
+		return "", "", false
+	}
+	return p.action, p.tag, true
+}
+
+// NewerInMajor returns the newest full version among tags that is on the same
+// major as version and newer than it, and false when there is none.
+func NewerInMajor(tags []Tag, version string) (string, bool) {
+	target, ok := resolve(tags, pin{tag: version})
+	if !ok || target.tag == version {
+		return "", false
+	}
+	return target.tag, true
+}
