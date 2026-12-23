@@ -11,6 +11,7 @@ import (
 	"github.com/bombfork/updater/internal/config"
 	"github.com/bombfork/updater/internal/packager"
 	"github.com/bombfork/updater/internal/packager/actions"
+	"github.com/bombfork/updater/internal/packager/cargo"
 	"github.com/bombfork/updater/internal/packager/golang"
 	"github.com/bombfork/updater/internal/packager/mise"
 	"github.com/bombfork/updater/internal/update"
@@ -18,7 +19,7 @@ import (
 
 // packagers returns the packagers updater knows. Tests replace it.
 var packagers = func() []packager.Packager {
-	return []packager.Packager{golang.New(), mise.New(), actions.New(packagerToken())}
+	return []packager.Packager{golang.New(), cargo.New(), mise.New(), actions.New(packagerToken())}
 }
 
 // packagerToken is the token packagers may use to query GitHub for new
