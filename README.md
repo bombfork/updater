@@ -4,12 +4,13 @@ A CLI and companion GitHub Action to automate dependency updates of a project on
 
 Sibling of [bombfork/releaser](https://github.com/bombfork/releaser), with the same shape: a configuration file in the consumer repository, a single-binary CLI (`updater`), and a workflow that runs the CLI.
 
-> Early stage: compatible updates of Go modules, mise tools and pinned GitHub Actions, each proposed in a pull request. Major updates, configuration and other packagers are not there yet.
+> Early stage: compatible updates of Go modules, mise tools and pinned GitHub Actions, each proposed in a pull request. Major updates and other packagers are not there yet.
 
 ## Usage
 
 ```bash
-updater detect          # list the packager instances found in the repository
+updater init            # write .github/updater.yaml for the instances found
+updater detect          # list the packager instances found and how they are treated
 updater update          # apply compatible updates to the working tree, print the commit messages
 updater run             # apply compatible updates and maintain one pull request per instance
 updater run --dry-run   # same, without writing to GitHub
@@ -40,6 +41,31 @@ mise tools are only managed when a `mise.lock` is committed (create it with `mis
 Pinned actions keep their form: `owner/action@<commit> # v1.2.3` stays a commit with its tag in the comment. A `version` input holding the same tag, as the updater and releaser actions take, follows. That covers updater's own pin: once a repository uses the action, updater proposes its own upgrades. Branch references, commits without a version comment and generated files ("Do not edit by hand") are left alone.
 
 A change of the `go` line of `go.mod`, the minimum Go version of a module, is reported at the top of the commit message when a dependency causes it.
+
+### Configuration
+
+Without configuration, updater updates every instance it finds. A `.github/updater.yaml` narrows and tunes that. Instances are named by their scope, as in commits and branches:
+
+```yaml
+instances:
+  go:
+    pin:                 # never updated
+      - go               # the go line of go.mod: refuses a raise of the minimum Go version
+      - github.com/example/frozen
+  go/tools:
+    disabled: true       # left alone
+  mise:
+    post_update: mise run generate   # replaces what the packager runs after an update
+  actions: {}
+```
+
+- `updater init` writes the file from what it finds, or adds the instances an existing file does not list.
+- With a file, an instance that is not listed is left alone. `updater run` proposes to add it, in a pull request of its own on the branch `updater/configuration`.
+- A pinned dependency is frozen. For Go, the other modules then move to the newest versions compatible with the pins.
+- `no_major: [name, ...]` is accepted and will apply once major updates exist.
+- Unknown keys are errors.
+
+`updater detect` shows how each instance is treated: `managed`, `disabled` or `not in the configuration`.
 
 ### Pull requests
 
