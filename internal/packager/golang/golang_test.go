@@ -174,22 +174,47 @@ func TestSnapshotErrors(t *testing.T) {
 }
 
 func TestUpdateCommands(t *testing.T) {
-	runner := &fakeRunner{}
-	p := &Packager{Runner: runner}
-	instance := packager.Instance{Packager: "go", Dir: "."}
+	tests := []struct {
+		name  string
+		goMod string
+		want  []string
+	}{
+		{
+			name:  "without toolchain line",
+			goMod: `{"Go": "1.21"}`,
+			want: []string{
+				"/repo: go mod edit -json",
+				"/repo: go get -u -t ./...",
+				"/repo: go mod tidy",
+			},
+		},
+		{
+			name:  "with a toolchain line",
+			goMod: `{"Go": "1.21.0", "Toolchain": "go1.27.0"}`,
+			want: []string{
+				"/repo: go mod edit -json",
+				"/repo: go get toolchain@latest",
+				"/repo: go get -u -t ./...",
+				"/repo: go mod tidy",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runner := snapshotRunner(tt.goMod)
+			p := &Packager{Runner: runner}
+			instance := packager.Instance{Packager: "go", Dir: "."}
 
-	if err := p.UpdateCompatible(context.Background(), "/repo", instance); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.PostUpdate(context.Background(), "/repo", instance); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{
-		"/repo: go get -u -t ./...",
-		"/repo: go mod tidy",
-	}
-	if !reflect.DeepEqual(runner.calls, want) {
-		t.Errorf("calls = %q, want %q", runner.calls, want)
+			if err := p.UpdateCompatible(context.Background(), "/repo", instance); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.PostUpdate(context.Background(), "/repo", instance); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(runner.calls, tt.want) {
+				t.Errorf("calls = %q, want %q", runner.calls, tt.want)
+			}
+		})
 	}
 }
 
