@@ -97,11 +97,52 @@ with `.` or `_`) are not searched.
 | Step | Command |
 |---|---|
 | Snapshot | `go mod edit -json` for the `go` and `toolchain` lines, `go list -mod=mod -m -json all` for the modules |
-| Compatible update | `go get -u -t ./...` |
+| Compatible update | `go get toolchain@latest` if `go.mod` has a `toolchain` line, then `go get -u -t ./...` |
 | Post-update | `go mod tidy`, then `go mod vendor` if the module vendors its dependencies |
 
 The snapshot is the whole module graph, so the indirect list also holds
 modules that `go.mod` does not name.
+
+The `toolchain` line names the Go used to work on the module. It constrains
+nobody who imports it, so keeping it on the latest release is a compatible
+update. A module without that line does not get one. The `go` line is the
+opposite: updater never raises it on its own, and reports it when a
+dependency does (see "Platform requirements").
+
+## mise
+
+In `internal/packager/mise`. An instance is a directory holding a
+`mise.lock` file.
+
+| Step | Command |
+|---|---|
+| Snapshot | read from `mise.lock` |
+| Compatible update | `mise lock --bump` |
+| Post-update | none |
+
+Why the lock file decides:
+
+- Most tools are declared as `latest` or as a prefix (`1.7`). Without a
+  lock file the version in use is written nowhere in the repository: every
+  installation resolves it again, and an update has nothing to change.
+- With a lock file, the version in use is recorded, mise installs exactly
+  that, and a new version only arrives through a change to the file. That
+  change is what updater proposes.
+- Committing a `mise.lock` (created with `mise lock`) is therefore how a
+  repository asks updater to manage its tools. A `mise.toml` alone is left
+  alone.
+
+`mise lock --bump` resolves again what `mise.toml` asks for and keeps exact
+versions: `"latest"` and `"1.7"` move, `"2.18.0"` does not. It never changes
+`mise.toml` and installs nothing, so the tools do not have to be installed
+where updater runs. Moving a tool past what `mise.toml` asks for is a major
+update.
+
+The snapshot is read from the file because mise has no command that prints
+the locked versions: `mise ls` reports what is installed on the machine.
+
+mise queries GitHub to resolve versions and checksums. In GitHub Actions it
+needs a token for that, which the action passes as `GITHUB_TOKEN`.
 
 ## Open
 
