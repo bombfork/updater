@@ -20,8 +20,10 @@ files. It does not reimplement version resolution.
   toolchain version it needs.
 - **Compatible update**: move everything to the newest versions that stay in
   the compatible range.
-- **Major listing**: the dependencies for which a newer major exists.
-- **Major update**: move one dependency to its next major.
+- **Major listing**: the dependencies the instance requires itself for
+  which a newer major exists.
+- **Major update**: move one dependency to its newest major, in one step
+  whatever the number of majors in between.
 - **Post-update command**: what must run after an update for the repository
   to be consistent again (for example `go mod tidy`). The packager's own
   command is the default; the configuration can override it per packager.
@@ -180,11 +182,35 @@ Two more rules:
 Changing workflow files through the API requires the `workflows` permission
 on the GitHub App, in addition to contents and pull requests.
 
+## Major updates
+
+Major listing and major update are a separate, optional part of the
+interface (`packager.MajorUpdater`): a packager without them simply has no
+major pull requests.
+
+| Packager | A major is | Listing | Update |
+|---|---|---|---|
+| Go | a new module path: `example.com/mod/v2`, `gopkg.in/yaml.v3` | for each module `go.mod` requires directly, ask for the following paths with `go list -m <path>@latest` until one does not exist | `go get <new path>@latest`, then rewrite the imports of the module's Go files to the new path |
+| GitHub Actions | a tag of a higher major | compare the oldest major an action is pinned to with its newest tag | every pin of the action on an older major moves and keeps its form; a pin on `v6` goes to `v7`, a full version to the newest of the new major; the `version` input follows |
+
+A dependency is named without its version in a major: `github.com/google/go-github`,
+not `.../v86`. That name is the one in the commit subject, in the branch
+and under `pin` or `no_major` in the configuration.
+
+The import rewrite of Go is the case described in "Updates a packager
+cannot do alone". Imports are found with the Go parser, so a path in a
+string or a comment is not touched, and the files of nested modules and of
+`vendor` are left alone.
+
+updater goes straight to the newest major. One pull request per major in
+between would mean many pull requests for a dependency that is far behind,
+none of which is the one to merge.
+
 ## Open
 
-- The interface covers detection, snapshot, compatible update and
-  post-update (`internal/packager`). Major listing and major update are not
-  in it yet.
+- mise has no major updates. Moving a tool past what `mise.toml` asks for
+  rewrites `mise.toml`, and an exact version there can be tied to another
+  file, as hk's is to `hk.pkl`.
 - Go: modules that are part of a `go.work` workspace are handled one by one,
   which has not been tried on a real workspace.
 - How majors are discovered for each packager. Cargo can report newer

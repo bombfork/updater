@@ -19,11 +19,20 @@ Indirect:
 The subject stays generic and the body lists what changed, direct
 dependencies first, transitive ones in a separate list.
 
-A major update is a commit of its own, in its own pull request:
+A major update is a commit of its own, in its own pull request. Its
+subject names the dependency without version and the major it moves to; its
+body lists the changes like any other:
 
 ```
-deps(go/tools): bump github.com/google/go-github to v69
+deps(go/tools): bump github.com/google/go-github to v93
+
+- go 1.21 -> 1.26.0
+- github.com/google/go-github/v60 v60.0.0 (removed)
+- github.com/google/go-github/v93 v93.0.0 (added)
 ```
+
+In Go the old and the new major are two modules, hence a removal and an
+addition.
 
 ## Scope
 
