@@ -37,11 +37,12 @@ func TestSplitModulePath(t *testing.T) {
 	}
 }
 
-// existingRunner answers `go list -m path@latest` from a set of module paths
-// that exist, and `go mod edit -json` with a fixed go.mod.
+// existingRunner answers `go list -m path@latest` from the latest version
+// of the module paths that exist, and `go mod edit -json` with a fixed
+// go.mod.
 type existingRunner struct {
 	goMod  string
-	exists map[string]bool
+	latest map[string]string
 	calls  []string
 }
 
@@ -52,8 +53,8 @@ func (r *existingRunner) Run(_ context.Context, _ string, name string, args ...s
 		return []byte(r.goMod), nil
 	}
 	if rest, ok := strings.CutPrefix(command, "go list -mod=mod -m -json "); ok {
-		if r.exists[strings.TrimSuffix(rest, "@latest")] {
-			return []byte(`{}`), nil
+		if version, ok := r.latest[strings.TrimSuffix(rest, "@latest")]; ok {
+			return []byte(`{"Version": "` + version + `"}`), nil
 		}
 		return nil, errors.New("no matching versions")
 	}
@@ -71,13 +72,18 @@ const majorsGoMod = `{
 }`
 
 func TestMajors(t *testing.T) {
-	runner := &existingRunner{goMod: majorsGoMod, exists: map[string]bool{
-		"example.com/client/v87": true,
-		"example.com/client/v88": true,
-		"example.com/first/v2":   true,
-		"gopkg.in/yaml.v3":       true,
+	runner := &existingRunner{goMod: majorsGoMod, latest: map[string]string{
+		"example.com/client/v87": "v87.1.0",
+		"example.com/client/v88": "v88.0.0",
+		// Only pre-releases so far: not a major to move to.
+		"example.com/client/v89": "v89.0.0-beta.2",
+		"example.com/first/v2":   "v2.3.0",
+		"gopkg.in/yaml.v3":       "v3.0.1",
+		// A major without release does not hide the released one after it.
+		"example.com/current/v3": "v3.0.0-rc.1",
+		"example.com/current/v4": "v4.0.0",
 		// Not looked at: the module is not required directly.
-		"example.com/transitive/v2": true,
+		"example.com/transitive/v2": "v2.0.0",
 	}}
 	p := &Packager{Runner: runner}
 
@@ -87,6 +93,7 @@ func TestMajors(t *testing.T) {
 	}
 	want := []packager.Major{
 		{Dependency: "example.com/client", From: "v86", To: "v88"},
+		{Dependency: "example.com/current", From: "v2", To: "v4"},
 		{Dependency: "example.com/first", From: "v1", To: "v2"},
 		{Dependency: "gopkg.in/yaml", From: "v2", To: "v3"},
 	}
@@ -96,6 +103,41 @@ func TestMajors(t *testing.T) {
 	for _, call := range runner.calls {
 		if strings.Contains(call, "example.com/transitive") {
 			t.Errorf("asked about an indirect module: %s", call)
+		}
+	}
+}
+
+func TestMajorsIgnorePreReleases(t *testing.T) {
+	// go-git as it stood: a v6 module path with alphas and betas only.
+	runner := &existingRunner{
+		goMod: `{"Require": [{"Path": "example.com/git/v5", "Version": "v5.19.5"}]}`,
+		latest: map[string]string{
+			"example.com/git/v6": "v6.0.0-beta.2",
+		},
+	}
+	p := &Packager{Runner: runner}
+
+	got, err := p.Majors(context.Background(), "/repo", packager.Instance{Packager: "go", Dir: "."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Errorf("Majors() = %+v, want none: v6 has no release", got)
+	}
+}
+
+func TestReleased(t *testing.T) {
+	for version, want := range map[string]bool{
+		"v6.0.0":                             true,
+		"v1.2.3":                             true,
+		"v6.0.0-beta.2":                      false,
+		"v6.0.0-alpha.1":                     false,
+		"v0.0.0-20231006140011-7918f672742d": false,
+		"":                                   false,
+		"bogus":                              false,
+	} {
+		if got := released(version); got != want {
+			t.Errorf("released(%q) = %v, want %v", version, got, want)
 		}
 	}
 }
