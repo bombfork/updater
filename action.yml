@@ -34,6 +34,13 @@ inputs:
     description: Root of the repository to update.
     required: false
     default: ${{ github.workspace }}
+  github-token:
+    description: |
+      Token given to the packagers as GITHUB_TOKEN, for those that query
+      GitHub when they look for new versions (mise). updater itself does not
+      use it: it authenticates as the GitHub App.
+    required: false
+    default: ${{ github.token }}
 
 outputs:
   opened:
@@ -133,6 +140,7 @@ runs:
         GH_TKN_APP_ID: ${{ inputs.app-id }}
         GH_TKN_APP_INST_ID: ${{ inputs.app-installation-id }}
         GH_TKN_APP_PRIVATE_KEY: ${{ inputs.app-private-key }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
         UPDATER_DIR: ${{ runner.tool_cache }}/updater/${{ steps.version.outputs.version }}
         DRY_RUN: ${{ inputs.dry-run }}
         REPO_ROOT: ${{ inputs.working-directory }}
