@@ -41,6 +41,8 @@ jobs:
           GH_TKN_APP_ID: ${{ vars.MAINTENANCE_APP_ID }}
           GH_TKN_APP_INST_ID: ${{ vars.MAINTENANCE_APP_INST_ID }}
           GH_TKN_APP_PRIVATE_KEY: ${{ secrets.MAINTENANCE_APP_PEM }}
+          # For mise, which queries GitHub when it looks for new versions.
+          GITHUB_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: ./updater run $DRY_RUN
 
