@@ -13,7 +13,7 @@ updater maintains these rolling pull requests:
 |---|---|---|
 | Compatible updates | One per packager instance | Every update of that instance that stays in the compatible range, in a single commit |
 | Major | One per dependency and packager instance | That dependency moved to its next major |
-| updater itself | One per repository | Changes to updater's own setup in the repository: configuration (a newly detected packager instance, see 0005) and the pinned updater version |
+| updater itself | One per repository | Changes to updater's configuration in the repository: a newly detected packager instance (see 0005). The pinned version of the updater action is not part of it: it is an ordinary pin of the actions packager (see 0002) |
 
 A repository with a Go module at its root, another in `tools/` and a Cargo
 workspace gets three compatible pull requests.

@@ -4,7 +4,7 @@ A CLI and companion GitHub Action to automate dependency updates of a project on
 
 Sibling of [bombfork/releaser](https://github.com/bombfork/releaser), with the same shape: a configuration file in the consumer repository, a single-binary CLI (`updater`), and a workflow that runs the CLI.
 
-> Early stage: compatible updates of Go modules and mise tools, each proposed in a pull request. Major updates, configuration and other packagers are not there yet.
+> Early stage: compatible updates of Go modules, mise tools and pinned GitHub Actions, each proposed in a pull request. Major updates, configuration and other packagers are not there yet.
 
 ## Usage
 
@@ -33,8 +33,11 @@ Indirect:
 |---|---|---|
 | Go modules | a `go.mod` file | `go get -u -t ./...`, and the `toolchain` line moved to the latest Go release when there is one |
 | mise | a `mise.lock` file | `mise lock --bump`: tools asked as `latest` or as a prefix move, exact versions stay |
+| GitHub Actions | the workflows and composite actions of the repository | each pinned action moves to the newest tag of its major; a commit pinned for a moving tag (`# v6`) moves to where the tag points now |
 
 mise tools are only managed when a `mise.lock` is committed (create it with `mise lock`). Without it the versions in use are not written in the repository, so there is nothing to update.
+
+Pinned actions keep their form: `owner/action@<commit> # v1.2.3` stays a commit with its tag in the comment. A `version` input holding the same tag, as the updater and releaser actions take, follows. That covers updater's own pin: once a repository uses the action, updater proposes its own upgrades. Branch references, commits without a version comment and generated files ("Do not edit by hand") are left alone.
 
 A change of the `go` line of `go.mod`, the minimum Go version of a module, is reported at the top of the commit message when a dependency causes it.
 
@@ -51,7 +54,7 @@ In GitHub Actions, the run is also reported in the job summary: one line per ins
 
 ### Credentials
 
-`updater run` creates its commits through the GitHub API as a GitHub App, so that GitHub signs them. It reads the app credentials from `GH_TKN_APP_ID`, `GH_TKN_APP_INST_ID` and `GH_TKN_APP_PRIVATE_KEY`. The app needs write access to contents and pull requests.
+`updater run` creates its commits through the GitHub API as a GitHub App, so that GitHub signs them. It reads the app credentials from `GH_TKN_APP_ID`, `GH_TKN_APP_INST_ID` and `GH_TKN_APP_PRIVATE_KEY`. The app needs write access to contents and pull requests, and to workflows for the pull requests that update pinned actions.
 
 `updater run --dry-run` only reads, and works with any token in `GH_TOKEN`:
 

@@ -144,6 +144,42 @@ the locked versions: `mise ls` reports what is installed on the machine.
 mise queries GitHub to resolve versions and checksums. In GitHub Actions it
 needs a token for that, which the action passes as `GITHUB_TOKEN`.
 
+## Pinned GitHub Actions
+
+In `internal/packager/actions`. The actions a repository references are one
+instance, at the repository root: `uses:` lines in `.github/workflows`, in
+`.github/actions/*/action.yml` and in a root `action.yml`.
+
+No tool manages these pins, so this is the packager where updater reads and
+rewrites the files itself, line by line to keep their formatting, and asks
+GitHub for the tags of each action.
+
+| Reference | Compatible update |
+|---|---|
+| `owner/action@<commit> # v5.6.2` | the newest tag of the same major, with its commit; the comment follows |
+| `owner/action@<commit> # v6` | the commit `v6` now points at: maintainers move such tags at each release |
+| `owner/action@v1.2.0` | the newest tag of the same major |
+| `owner/action@v6` | nothing: it follows the tag by itself |
+| a branch, or a commit without a version in a comment | nothing: updater cannot tell what it stands for |
+
+A commit is part of the version in the snapshot (`v6 de0fac2`), since a pin
+on a moving tag changes without changing tag.
+
+Two more rules:
+
+- **The `version` input follows the action.** An action that downloads the
+  release of its own project cannot know which one when it is pinned to a
+  commit, so it takes the tag as an input: bombfork/releaser and
+  bombfork/updater do. A `version` input of the same step that holds the old
+  tag is moved to the new one. This is how updater keeps its own pin up to
+  date in the repositories that use it, with no special case.
+- **Generated files are left alone.** A file whose first lines say
+  "Do not edit by hand" belongs to the tool that writes it, as the workflow
+  of releaser does.
+
+Changing workflow files through the API requires the `workflows` permission
+on the GitHub App, in addition to contents and pull requests.
+
 ## Open
 
 - The interface covers detection, snapshot, compatible update and

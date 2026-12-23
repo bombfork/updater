@@ -34,4 +34,4 @@ task and hand the result to `peter-evans/create-pull-request` as one commit.
 
 1. Go modules and Cargo, the two packagers of the current consumers
    (gh-token-go, syld).
-2. mise tools (done) and pinned GitHub Action SHAs in workflows.
+2. mise tools and pinned GitHub Actions in workflows (both done).
