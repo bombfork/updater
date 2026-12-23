@@ -27,6 +27,13 @@ task and hand the result to `peter-evans/create-pull-request` as one commit.
   does not depend on a third-party pull request action.
 - **Notifications stay in the consumer workflow.** updater reports what it
   did (action outputs); the workflow decides what to announce and where.
+- **The workflow belongs to the consumer.** `updater generate` writes it
+  once, as a starting point: schedule, manual trigger, a run when a
+  dependency update lands on the default branch, pinned actions. It is not
+  a generated file to leave alone, unlike releaser's. Two reasons: the
+  steps that announce what updater did are the consumer's (previous
+  point), and a file that is not marked as generated gets its pins, the
+  updater action among them, kept up to date by the actions packager.
 - **Packagers do the updating.** updater never resolves versions or edits
   lock files on its own when a packager can do it (see 0002).
 
