@@ -57,6 +57,12 @@ git.
 A pull request closed without merging, compatible or major, is opened again
 on the next run as long as there is something to propose.
 
+A run can be interrupted at any point, and a newer run is allowed to cancel
+one in progress. Each run works out the whole state again from the base
+branch, and every step can be repeated: a branch left without its pull
+request gets one on the next run, a pull request left on an older base is
+rebuilt.
+
 ## Pull requests a human has touched
 
 If a rolling branch has commits that updater did not create, updater leaves

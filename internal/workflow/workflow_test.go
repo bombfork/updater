@@ -40,10 +40,6 @@ on:
   push:
     branches: ["main"]
 
-concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
-
 # updater authenticates as a GitHub App, not with the workflow token.
 permissions:
   contents: read
@@ -56,6 +52,12 @@ jobs:
     if: >-
       ${{ github.event_name != 'push' ||
           contains(toJSON(github.event.commits.*.message), '"deps(') }}
+    # The latest run replaces one still in progress on the same ref. This is
+    # set on the job, not on the workflow: a push that this job skips must
+    # not cancel a run that is doing something.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
