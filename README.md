@@ -161,6 +161,9 @@ jobs:
     if: >-
       ${{ github.event_name != 'push' ||
           contains(toJSON(github.event.commits.*.message), '"deps(') }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -187,6 +190,8 @@ The workflow token needs no write permission: updater authenticates as the GitHu
 When the default branch requires pull requests to be up to date, merging one updater pull request leaves the others behind. Do not update them by hand: a commit from someone else on the branch, such as the merge commit of "Update branch", makes updater leave the pull request alone. Run updater instead, it rebuilds them.
 
 The `push` trigger of the example does that by itself. A push trigger cannot filter on commit messages, so the job has a condition: it runs when one of the pushed commits starts with `deps(`, and is skipped on every other push. With squash merging, the commit on the default branch takes the title of the pull request, which starts with `deps(` as well.
+
+When several dependency updates are merged in a row, each one starts a run. The job's concurrency group makes the latest run replace the one in progress, which was working from an older state of the branch anyway. It is set on the job, not on the workflow: at workflow level, a push that the job skips would also cancel the run in progress, and nothing would rebuild the pull requests.
 
 | Input | Default | |
 |---|---|---|
