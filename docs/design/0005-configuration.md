@@ -93,7 +93,9 @@ refused.
 Compatible updates still apply. It is what a major pull request points to in
 its description (see 0003): the way to refuse a major for good.
 
-The key is accepted now and has no effect until major updates exist.
+Dependencies are named as in the major pull request: without version, so
+`github.com/google/go-github` and not `.../v86`. A pinned dependency gets no
+major either.
 
 Majors that exist but are refused this way will be surfaced by another
 means, which is deliberately not designed yet.

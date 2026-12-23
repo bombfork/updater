@@ -12,7 +12,7 @@ updater maintains these rolling pull requests:
 | Pull request | How many | Content |
 |---|---|---|
 | Compatible updates | One per packager instance | Every update of that instance that stays in the compatible range, in a single commit |
-| Major | One per dependency and packager instance | That dependency moved to its next major |
+| Major | One per dependency and packager instance | That dependency moved to its newest major |
 | updater itself | One per repository | Adds to the configuration the packager instances that updater detects and the file does not list (see 0005), on the branch `updater/configuration`. The pinned version of the updater action is not part of it: it is an ordinary pin of the actions packager (see 0002) |
 
 A repository with a Go module at its root, another in `tools/` and a Cargo
@@ -40,7 +40,7 @@ kind of pull request:
 | Pull request | Branch |
 |---|---|
 | Compatible updates | `updater/<packager>[/<workspace>]/compatible` |
-| Major | `updater/<packager>[/<workspace>]/major/<dependency>` |
+| Major | `updater/<packager>[/<workspace>]/major/<dependency>`, with the `/` of the dependency replaced by `-`: `updater/go/major/github.com-google-go-github` |
 
 `updater/go/compatible` and `updater/go/tools/compatible` can exist side by
 side. Putting the kind last is what allows it: git cannot hold a branch
@@ -112,6 +112,28 @@ updater does not otherwise keep.
 A major update that breaks the build is still opened. updater does the
 mechanical part (see 0002) and the failing checks show that the rest needs a
 human. Not opening it would hide that the major exists.
+
+## Majors that cannot be applied
+
+Some majors cannot even be applied: the new version dropped a package the
+repository imports, and `go mod tidy` refuses to go on. There is no
+consistent state to commit, so no pull request.
+
+The run then fails, with an error that names the dependency and the reason.
+A major without pull request that only showed in a summary would be easy to
+miss, and these are the ones that need someone most. The other majors are
+processed first, so the failure does not keep them from being proposed, and
+the compatible pull requests are done before any major.
+
+The ways out are to do the update by hand, or to list the dependency under
+`no_major` (see 0005).
+
+## Majors that are no longer proposed
+
+When a major is merged, pinned or refused, the dependency is no longer
+listed. updater closes the pull request left on its branch, as it does for
+any rolling pull request with nothing left to propose. It finds them by
+listing the branches under `updater/<scope>/major/`.
 
 ## Consumer repository rules
 
