@@ -12,3 +12,4 @@ instances:
   actions: {}
   go: {}
   mise: {}
+  releaser: {}
