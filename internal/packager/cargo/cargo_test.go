@@ -109,12 +109,12 @@ func TestSnapshot(t *testing.T) {
 	want := packager.Snapshot{
 		// Direct through a member of the workspace, and taken from git.
 		{Name: "forked", Version: "0.2.0"},
-		// Two lines of the same crate, one of them direct.
+		// Two versions of the same crate: the newest keeps the plain name.
+		{Name: "getrandom", Version: "0.4.3"},
 		{Name: "getrandom (0.3)", Version: "0.3.4", Indirect: true},
-		{Name: "getrandom (0.4)", Version: "0.4.3"},
 		{Name: "serde", Version: "1.0.229"},
+		{Name: "syn", Version: "2.0.100", Indirect: true},
 		{Name: "syn (1)", Version: "1.0.109", Indirect: true},
-		{Name: "syn (2)", Version: "2.0.100", Indirect: true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Snapshot() =\n%+v\nwant\n%+v", got, want)

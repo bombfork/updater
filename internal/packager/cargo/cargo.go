@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/bombfork/updater/internal/packager"
 )
 
@@ -28,6 +30,9 @@ const (
 // Packager drives the cargo command.
 type Packager struct {
 	Runner packager.Runner
+	// Latest returns the newest version of a crate published on crates.io.
+	// Nil means asking the crates.io index.
+	Latest func(ctx context.Context, name string) (string, error)
 }
 
 // New returns a Cargo packager that runs the cargo command found in PATH.
@@ -107,6 +112,9 @@ type crate struct {
 	name     string
 	version  string
 	indirect bool
+	// cratesIO is true for a crate taken from crates.io, as opposed to
+	// another registry or git.
+	cratesIO bool
 }
 
 // crates returns the packages the instance takes from a registry or from
@@ -140,7 +148,12 @@ func (p *Packager) crates(ctx context.Context, root string, instance packager.In
 		if members[pkg.ID] || pkg.Source == nil {
 			continue
 		}
-		found = append(found, crate{name: pkg.Name, version: pkg.Version, indirect: !direct[pkg.ID]})
+		found = append(found, crate{
+			name:     pkg.Name,
+			version:  pkg.Version,
+			indirect: !direct[pkg.ID],
+			cratesIO: strings.Contains(*pkg.Source, "crates.io-index") || strings.Contains(*pkg.Source, "index.crates.io"),
+		})
 	}
 	return found, nil
 }
@@ -164,21 +177,25 @@ func line(version string) string {
 }
 
 // Snapshot implements packager.Packager. A crate present at several versions
-// is one dependency per line of versions, so that an update of one of them
-// reads as such: "syn (2) 2.0.100 -> 2.0.104".
+// is one dependency per version: the newest keeps the name of the crate, the
+// others add their line of versions, as in "syn (1)". The newest one is what
+// people mean by the crate, and its name does not change when an older
+// version comes or goes.
 func (p *Packager) Snapshot(ctx context.Context, root string, instance packager.Instance) (packager.Snapshot, error) {
 	found, err := p.crates(ctx, root, instance)
 	if err != nil {
 		return nil, fmt.Errorf("snapshot %s: %w", instance.Scope(), err)
 	}
-	count := map[string]int{}
+	newest := map[string]string{}
 	for _, c := range found {
-		count[c.name]++
+		if known, seen := newest[c.name]; !seen || semver.Compare("v"+c.version, "v"+known) > 0 {
+			newest[c.name] = c.version
+		}
 	}
 	snapshot := make(packager.Snapshot, 0, len(found))
 	for _, c := range found {
 		name := c.name
-		if count[c.name] > 1 {
+		if c.version != newest[c.name] {
 			name = fmt.Sprintf("%s (%s)", c.name, line(c.version))
 		}
 		snapshot = append(snapshot, packager.Dependency{Name: name, Version: c.version, Indirect: c.indirect})
