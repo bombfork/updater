@@ -146,6 +146,11 @@ the repository is enough (GH_TOKEN, for instance from "gh auth token").`,
 			if err != nil {
 				return err
 			}
+			// Once, before anything is written, and in a dry run too: a
+			// branch in the way fails every instance the same way.
+			if err := rolling.CheckBranchNames(ctx, env.Sync.Host, plan.Targets); err != nil {
+				return err
+			}
 			if err := reportSkipped(out, plan); err != nil {
 				return err
 			}
