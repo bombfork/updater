@@ -4,7 +4,7 @@ A CLI and companion GitHub Action to automate dependency updates of a project on
 
 Sibling of [bombfork/releaser](https://github.com/bombfork/releaser), with the same shape: a configuration file in the consumer repository, a single-binary CLI (`updater`), and a workflow that runs the CLI.
 
-> Early stage: compatible updates of Go modules, each proposed in a pull request. Major updates, configuration, other packagers and the GitHub Action are not there yet.
+> Early stage: compatible updates of Go modules and mise tools, each proposed in a pull request. Major updates, configuration and other packagers are not there yet.
 
 ## Usage
 
@@ -15,7 +15,7 @@ updater run             # apply compatible updates and maintain one pull request
 updater run --dry-run   # same, without writing to GitHub
 ```
 
-An instance is one place where a packager manages dependencies, such as a Go module. Each instance gets its own pull request, on the branch `updater/<packager>[/<workspace>]/compatible`, with a single commit that lists what changed:
+An instance is one place where a packager manages dependencies: a Go module, or the tools of a `mise.lock`. Each instance gets its own pull request, on the branch `updater/<packager>[/<workspace>]/compatible`, with a single commit that lists what changed:
 
 ```
 deps(go/tools): bump go deps
@@ -26,6 +26,19 @@ Indirect:
 
 - golang.org/x/sys v0.30.0 -> v0.31.0
 ```
+
+### Packagers
+
+| Packager | Instance | Compatible update |
+|---|---|---|
+| Go modules | a `go.mod` file | `go get -u -t ./...`, and the `toolchain` line moved to the latest Go release when there is one |
+| mise | a `mise.lock` file | `mise lock --bump`: tools asked as `latest` or as a prefix move, exact versions stay |
+
+mise tools are only managed when a `mise.lock` is committed (create it with `mise lock`). Without it the versions in use are not written in the repository, so there is nothing to update.
+
+A change of the `go` line of `go.mod`, the minimum Go version of a module, is reported at the top of the commit message when a dependency causes it.
+
+### Pull requests
 
 On each run, `updater run`:
 
@@ -54,7 +67,7 @@ All commands take `--repo-root` (default `.`). The design is described in [docs/
 
 ## GitHub Action
 
-The action downloads the released `updater` binary and runs `updater run`. It does not install the packagers: set up what your repository uses (here, Go) before it.
+The action downloads the released `updater` binary and runs `updater run`. It does not install the packagers: set up what your repository uses (here, Go) before it. mise only has to be installed, not its tools.
 
 ```yaml
 name: updater
@@ -96,6 +109,7 @@ The workflow token needs no write permission: updater authenticates as the GitHu
 | `version` | the tag in `uses:` | Release to run. Required when `uses:` pins the action to a commit SHA: `uses: bombfork/updater@<sha>` with `version: v0.3.0` |
 | `dry-run` | `false` | `true` to write nothing to GitHub |
 | `working-directory` | the workspace | Root of the repository to update |
+| `github-token` | the workflow token | Given to the packagers as `GITHUB_TOKEN`; mise queries GitHub to find new versions. updater itself does not use it |
 
 | Output | |
 |---|---|
