@@ -33,13 +33,21 @@ func packagerToken() string {
 }
 
 // planFor loads the configuration of the repository at root and sorts the
-// instances detected there.
-func planFor(root string) (update.Plan, error) {
-	cfg, err := config.Load(root)
+// instances detected there. It also returns the content of the
+// configuration file, nil when the repository has none.
+func planFor(root string) (update.Plan, []byte, error) {
+	content, err := config.Read(root)
 	if err != nil {
-		return update.Plan{}, err
+		return update.Plan{}, nil, err
 	}
-	return update.NewPlan(root, packagers(), cfg)
+	var cfg *config.Config
+	if content != nil {
+		if cfg, err = config.Parse(content); err != nil {
+			return update.Plan{}, nil, err
+		}
+	}
+	plan, err := update.NewPlan(root, packagers(), cfg)
+	return plan, content, err
 }
 
 // reportSkipped prints one line per instance the configuration keeps

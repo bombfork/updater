@@ -38,15 +38,22 @@ type Instance struct {
 	PostUpdate string `yaml:"post_update,omitempty"`
 }
 
-// Load reads the configuration of the repository at root. It returns nil
-// when the repository has no configuration file.
-func Load(root string) (*Config, error) {
+// Read returns the content of the configuration file of the repository at
+// root, or nil when it has none.
+func Read(root string) ([]byte, error) {
 	// The path is the repository root joined with a fixed name.
 	content, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(Path))) //nolint:gosec
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	if err != nil {
+	return content, err
+}
+
+// Load reads the configuration of the repository at root. It returns nil
+// when the repository has no configuration file.
+func Load(root string) (*Config, error) {
+	content, err := Read(root)
+	if content == nil || err != nil {
 		return nil, err
 	}
 	return Parse(content)

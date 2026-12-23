@@ -26,7 +26,7 @@ request is opened.`,
 			if err != nil {
 				return err
 			}
-			plan, err := planFor(root)
+			plan, _, err := planFor(root)
 			if err != nil {
 				return err
 			}
