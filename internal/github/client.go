@@ -8,10 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 
-	gh "github.com/google/go-github/v86/github"
+	gh "github.com/google/go-github/v94/github"
 )
 
 // ErrNotFound is returned when a branch or a pull request does not exist.
@@ -25,18 +24,21 @@ type Repo struct {
 }
 
 // NewRepo returns a Repo authenticated with token.
-func NewRepo(owner, name, token string) *Repo {
-	return &Repo{gh: gh.NewClient(nil).WithAuthToken(token), owner: owner, name: name}
+func NewRepo(owner, name, token string) (*Repo, error) {
+	client, err := gh.NewClient(gh.WithAuthToken(token))
+	if err != nil {
+		return nil, fmt.Errorf("create the GitHub client: %w", err)
+	}
+	return &Repo{gh: client, owner: owner, name: name}, nil
 }
 
 // newRepoAt returns a Repo that talks to the API served at baseURL.
 func newRepoAt(owner, name string, httpClient *http.Client, baseURL string) (*Repo, error) {
-	u, err := url.Parse(strings.TrimSuffix(baseURL, "/") + "/")
+	base := strings.TrimSuffix(baseURL, "/") + "/"
+	client, err := gh.NewClient(gh.WithTransport(httpClient.Transport), gh.WithURLs(&base, nil))
 	if err != nil {
 		return nil, err
 	}
-	client := gh.NewClient(httpClient)
-	client.BaseURL = u
 	return &Repo{gh: client, owner: owner, name: name}, nil
 }
 
@@ -156,18 +158,18 @@ func (r *Repo) CreateTree(ctx context.Context, parentSHA string, files []FileCha
 
 	entries := make([]*gh.TreeEntry, 0, len(files))
 	for _, f := range files {
-		entry := &gh.TreeEntry{Path: gh.Ptr(f.Path), Mode: gh.Ptr("100644"), Type: gh.Ptr("blob")}
+		entry := &gh.TreeEntry{Path: new(f.Path), Mode: new("100644"), Type: new("blob")}
 		if f.Delete {
 			// An entry without SHA and content removes the path.
 			entries = append(entries, entry)
 			continue
 		}
 		if f.Executable {
-			entry.Mode = gh.Ptr("100755")
+			entry.Mode = new("100755")
 		}
 		blob, _, err := r.gh.Git.CreateBlob(ctx, r.owner, r.name, gh.Blob{
-			Content:  gh.Ptr(base64.StdEncoding.EncodeToString(f.Content)),
-			Encoding: gh.Ptr("base64"),
+			Content:  base64.StdEncoding.EncodeToString(f.Content),
+			Encoding: new("base64"),
 		})
 		if err != nil {
 			return "", fmt.Errorf("create blob for %s: %w", f.Path, err)
@@ -190,9 +192,9 @@ func (r *Repo) CreateTree(ctx context.Context, parentSHA string, files []FileCha
 // the app. Giving an explicit identity turns that signature off.
 func (r *Repo) CreateCommit(ctx context.Context, parentSHA, treeSHA, message string) (string, error) {
 	commit, _, err := r.gh.Git.CreateCommit(ctx, r.owner, r.name, gh.Commit{
-		Message: gh.Ptr(message),
-		Tree:    &gh.Tree{SHA: gh.Ptr(treeSHA)},
-		Parents: []*gh.Commit{{SHA: gh.Ptr(parentSHA)}},
+		Message: new(message),
+		Tree:    &gh.Tree{SHA: new(treeSHA)},
+		Parents: []*gh.Commit{{SHA: new(parentSHA)}},
 	}, nil)
 	if err != nil {
 		return "", fmt.Errorf("create commit: %w", err)
@@ -209,7 +211,7 @@ func (r *Repo) SetBranch(ctx context.Context, branch, sha string) error {
 	_, _, err := r.gh.Git.GetRef(ctx, r.owner, r.name, ref)
 	switch {
 	case err == nil:
-		if _, _, err := r.gh.Git.UpdateRef(ctx, r.owner, r.name, ref, gh.UpdateRef{SHA: sha, Force: gh.Ptr(true)}); err != nil {
+		if _, _, err := r.gh.Git.UpdateRef(ctx, r.owner, r.name, ref, gh.UpdateRef{SHA: sha, Force: new(true)}); err != nil {
 			return fmt.Errorf("update branch %s: %w", branch, err)
 		}
 	case is404(err):
@@ -260,11 +262,11 @@ func (r *Repo) OpenPullRequest(ctx context.Context, branch string) (*PullRequest
 
 // CreatePullRequest opens a pull request from branch into base.
 func (r *Repo) CreatePullRequest(ctx context.Context, branch, base, title, body string) (*PullRequest, error) {
-	pr, _, err := r.gh.PullRequests.Create(ctx, r.owner, r.name, &gh.NewPullRequest{
-		Title: gh.Ptr(title),
-		Body:  gh.Ptr(body),
-		Head:  gh.Ptr(branch),
-		Base:  gh.Ptr(base),
+	pr, _, err := r.gh.PullRequests.Create(ctx, r.owner, r.name, gh.CreatePullRequest{
+		Title: new(title),
+		Body:  new(body),
+		Head:  branch,
+		Base:  base,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create pull request for %s: %w", branch, err)
@@ -275,8 +277,8 @@ func (r *Repo) CreatePullRequest(ctx context.Context, branch, base, title, body 
 // UpdatePullRequest replaces the title and body of a pull request.
 func (r *Repo) UpdatePullRequest(ctx context.Context, number int, title, body string) error {
 	_, _, err := r.gh.PullRequests.Edit(ctx, r.owner, r.name, number, &gh.PullRequest{
-		Title: gh.Ptr(title),
-		Body:  gh.Ptr(body),
+		Title: new(title),
+		Body:  new(body),
 	})
 	if err != nil {
 		return fmt.Errorf("update pull request #%d: %w", number, err)
@@ -286,7 +288,7 @@ func (r *Repo) UpdatePullRequest(ctx context.Context, number int, title, body st
 
 // ClosePullRequest closes a pull request without merging it.
 func (r *Repo) ClosePullRequest(ctx context.Context, number int) error {
-	_, _, err := r.gh.PullRequests.Edit(ctx, r.owner, r.name, number, &gh.PullRequest{State: gh.Ptr("closed")})
+	_, _, err := r.gh.PullRequests.Edit(ctx, r.owner, r.name, number, &gh.PullRequest{State: new("closed")})
 	if err != nil {
 		return fmt.Errorf("close pull request #%d: %w", number, err)
 	}
@@ -314,7 +316,7 @@ func (r *Repo) Comments(ctx context.Context, number int) ([]string, error) {
 
 // Comment adds a comment to a pull request.
 func (r *Repo) Comment(ctx context.Context, number int, body string) error {
-	_, _, err := r.gh.Issues.CreateComment(ctx, r.owner, r.name, number, &gh.IssueComment{Body: gh.Ptr(body)})
+	_, _, err := r.gh.Issues.CreateComment(ctx, r.owner, r.name, number, gh.IssueCommentRequest{Body: body})
 	if err != nil {
 		return fmt.Errorf("comment on #%d: %w", number, err)
 	}

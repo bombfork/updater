@@ -40,7 +40,10 @@ var newRunEnv = func(ctx context.Context, root string, dryRun bool) (*runEnv, er
 	if err != nil {
 		return nil, err
 	}
-	host := github.NewRepo(owner, name, token)
+	host, err := github.NewRepo(owner, name, token)
+	if err != nil {
+		return nil, err
+	}
 	base, err := host.DefaultBranch(ctx)
 	if err != nil {
 		return nil, err
