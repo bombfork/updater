@@ -86,10 +86,23 @@ type module struct {
 	Indirect bool
 }
 
-// modFile is the part of `go mod edit -json` output that a snapshot needs.
+// modFile is the part of `go mod edit -json` output that updater needs.
 type modFile struct {
 	Go        string
 	Toolchain string
+}
+
+// readModFile returns the go and toolchain lines of the go.mod in dir.
+func (p *Packager) readModFile(ctx context.Context, dir string) (modFile, error) {
+	var file modFile
+	out, err := p.Runner.Run(ctx, dir, "go", "mod", "edit", "-json")
+	if err != nil {
+		return file, err
+	}
+	if err := json.Unmarshal(out, &file); err != nil {
+		return file, fmt.Errorf("parse go mod edit output: %w", err)
+	}
+	return file, nil
 }
 
 // Snapshot implements packager.Packager. The go and toolchain lines of go.mod
@@ -100,13 +113,9 @@ func (p *Packager) Snapshot(ctx context.Context, root string, instance packager.
 
 	// An update can raise the go line, which is the minimum Go version of
 	// everyone who imports the module.
-	out, err := p.Runner.Run(ctx, dir, "go", "mod", "edit", "-json")
+	file, err := p.readModFile(ctx, dir)
 	if err != nil {
 		return nil, fmt.Errorf("snapshot %s: %w", instance.Scope(), err)
-	}
-	var file modFile
-	if err := json.Unmarshal(out, &file); err != nil {
-		return nil, fmt.Errorf("snapshot %s: parse go mod edit output: %w", instance.Scope(), err)
 	}
 	var snapshot packager.Snapshot
 	if file.Go != "" {
@@ -118,7 +127,7 @@ func (p *Packager) Snapshot(ctx context.Context, root string, instance packager.
 
 	// -mod=mod: with a vendor directory the go command otherwise refuses to
 	// list all modules.
-	out, err = p.Runner.Run(ctx, dir, "go", "list", "-mod=mod", "-m", "-json", "all")
+	out, err := p.Runner.Run(ctx, dir, "go", "list", "-mod=mod", "-m", "-json", "all")
 	if err != nil {
 		return nil, fmt.Errorf("snapshot %s: %w", instance.Scope(), err)
 	}
@@ -144,8 +153,23 @@ func (p *Packager) Snapshot(ctx context.Context, root string, instance packager.
 
 // UpdateCompatible implements packager.Packager. `go get -u` stays within the
 // current major of each module; -t includes what the tests need.
+//
+// A module that has a toolchain line also gets it moved to the latest Go
+// release. That line names the Go used to work on the module and constrains
+// nobody who imports it, unlike the go line, which this leaves alone. A
+// module without toolchain line does not get one.
 func (p *Packager) UpdateCompatible(ctx context.Context, root string, instance packager.Instance) error {
-	if _, err := p.Runner.Run(ctx, dirOf(root, instance), "go", "get", "-u", "-t", "./..."); err != nil {
+	dir := dirOf(root, instance)
+	file, err := p.readModFile(ctx, dir)
+	if err != nil {
+		return fmt.Errorf("update %s: %w", instance.Scope(), err)
+	}
+	if file.Toolchain != "" {
+		if _, err := p.Runner.Run(ctx, dir, "go", "get", "toolchain@latest"); err != nil {
+			return fmt.Errorf("update %s: %w", instance.Scope(), err)
+		}
+	}
+	if _, err := p.Runner.Run(ctx, dir, "go", "get", "-u", "-t", "./..."); err != nil {
 		return fmt.Errorf("update %s: %w", instance.Scope(), err)
 	}
 	return nil
