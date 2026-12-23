@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/bombfork/gh-token-go/ghtoken"
 	"github.com/spf13/cobra"
@@ -95,7 +96,9 @@ func newRunCommand() *cobra.Command {
 
 For each packager instance found in the repository, apply the compatible
 updates and keep one pull request up to date on the branch
-updater/<scope>/compatible:
+updater/<scope>/compatible. Then, for each dependency that has a newer major,
+keep one pull request on updater/<scope>/major/<dependency>. A pull request
+is:
 
   - opened when there are updates and no pull request yet,
   - rebuilt on the checked out commit when the updates or that commit changed,
@@ -153,6 +156,13 @@ the repository is enough (GH_TOKEN, for instance from "gh auth token").`,
 					outcomes = append(outcomes, own)
 				}
 			}
+			// Last: a major that cannot be applied fails the run, after
+			// everything else has been proposed.
+			if runErr == nil {
+				var majors []rolling.InstanceOutcome
+				majors, runErr = rolling.Majors(ctx, root, plan.Targets, env.Worktree, env.Sync)
+				outcomes = append(outcomes, majors...)
+			}
 			for _, outcome := range outcomes {
 				text := describe(outcome, dryRun)
 				// A dry run is the only place to read the message before it is
@@ -193,7 +203,8 @@ the repository is enough (GH_TOKEN, for instance from "gh auth token").`,
 	return cmd
 }
 
-// describe is the line reported for one instance.
+// describe is the line reported for one instance, or for one major update of
+// an instance.
 func describe(o rolling.InstanceOutcome, dryRun bool) string {
 	scope := o.Instance.Scope()
 	pr := "pull request"
@@ -206,21 +217,39 @@ func describe(o rolling.InstanceOutcome, dryRun bool) string {
 		}
 		return done
 	}
+	// what is proposed: a number of changes, or one major.
+	what := fmt.Sprintf("%s: %d changed", scope, len(o.Changes))
+	if o.Major != nil {
+		what = fmt.Sprintf("%s: major %s %s -> %s", scope, o.Major.Dependency, o.Major.From, o.Major.To)
+	}
 
 	var line string
 	switch o.Action {
 	case rolling.Created:
-		line = fmt.Sprintf("%s: %d changed, %s %s", scope, len(o.Changes), pr, did("opened", "would be opened"))
+		line = fmt.Sprintf("%s, %s %s", what, pr, did("opened", "would be opened"))
 	case rolling.Updated:
-		line = fmt.Sprintf("%s: %d changed, %s %s", scope, len(o.Changes), pr, did("updated", "would be updated if it differs"))
+		line = fmt.Sprintf("%s, %s %s", what, pr, did("updated", "would be updated if it differs"))
 	case rolling.Unchanged:
-		line = fmt.Sprintf("%s: %d changed, %s already up to date", scope, len(o.Changes), pr)
+		line = fmt.Sprintf("%s, %s already up to date", what, pr)
 	case rolling.Closed:
 		line = fmt.Sprintf("%s: up to date, %s %s", scope, pr, did("closed", "would be closed"))
+		// A major that is merged, pinned or refused since: only its branch
+		// tells which one.
+		if strings.Contains(o.Branch, "/major/") {
+			line = fmt.Sprintf("%s: %s is no longer proposed, %s %s", scope, o.Branch, pr, did("closed", "would be closed"))
+		}
 	case rolling.LeftAlone:
 		line = fmt.Sprintf("%s: %s left alone, its branch has commits from someone else", scope, pr)
+		if o.Major != nil {
+			line = fmt.Sprintf("%s, %s left alone, its branch has commits from someone else", what, pr)
+		}
+	case rolling.Failed:
+		line = fmt.Sprintf("%s could not be applied: %s", what, o.Failure)
 	default:
 		line = scope + ": up to date"
+		if o.Major != nil {
+			line = what + ", nothing to change"
+		}
 	}
 	if o.URL != "" {
 		line += "\n    " + o.URL

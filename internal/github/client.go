@@ -81,6 +81,19 @@ func (r *Repo) Branch(ctx context.Context, branch string) (*Branch, error) {
 	return out, nil
 }
 
+// Branches lists the branches whose name starts with prefix.
+func (r *Repo) Branches(ctx context.Context, prefix string) ([]string, error) {
+	refs, _, err := r.gh.Git.ListMatchingRefs(ctx, r.owner, r.name, "heads/"+prefix)
+	if err != nil {
+		return nil, fmt.Errorf("list branches %s*: %w", prefix, err)
+	}
+	names := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		names = append(names, strings.TrimPrefix(ref.GetRef(), "refs/heads/"))
+	}
+	return names, nil
+}
+
 // Commit is a commit of a branch, reduced to what tells its origin.
 type Commit struct {
 	SHA string

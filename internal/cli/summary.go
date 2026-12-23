@@ -26,6 +26,9 @@ func summary(outcomes []rolling.InstanceOutcome, dryRun bool, runErr error) stri
 			if n := len(o.Changes); n > 0 {
 				changes = fmt.Sprintf("%d", n)
 			}
+			if o.Major != nil {
+				changes = fmt.Sprintf("major: %s %s to %s", o.Major.Dependency, o.Major.From, o.Major.To)
+			}
 			fmt.Fprintf(&b, "| `%s` | %s | %s |\n", o.Instance.Scope(), changes, summaryPullRequest(o, dryRun))
 		}
 	}
@@ -74,6 +77,8 @@ func summaryPullRequest(o rolling.InstanceOutcome, dryRun bool) string {
 		return ref + " " + did("closed", "would be closed")
 	case rolling.LeftAlone:
 		return ref + " left alone: its branch has commits from someone else"
+	case rolling.Failed:
+		return "could not be applied: " + strings.ReplaceAll(o.Failure, "\n", " ")
 	default:
 		return "none"
 	}

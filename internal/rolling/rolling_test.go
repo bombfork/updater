@@ -32,6 +32,8 @@ type fakeHost struct {
 	ahead    []github.Commit
 	pr       *github.PullRequest
 	comments []string
+	// branches are the ones Branches lists, whatever the prefix.
+	branches []string
 	// tree is the SHA CreateTree answers with.
 	tree   string
 	writes []string
@@ -43,6 +45,8 @@ func (f *fakeHost) Branch(context.Context, string) (*github.Branch, error) {
 	}
 	return f.branch, nil
 }
+
+func (f *fakeHost) Branches(context.Context, string) ([]string, error) { return f.branches, nil }
 
 func (f *fakeHost) CommitsAhead(context.Context, string, string) ([]github.Commit, error) {
 	return f.ahead, nil
@@ -108,7 +112,7 @@ var proposal = Proposal{
 
 // openPR is the pull request updater itself would have opened for proposal.
 func openPR() *github.PullRequest {
-	title, body := pullRequestText(message)
+	title, body := pullRequestText(message, "")
 	return &github.PullRequest{Author: bot, Number: 7, URL: "https://example.com/7", Title: title, Body: body}
 }
 
@@ -376,7 +380,7 @@ func TestApplyDryRunWritesNothing(t *testing.T) {
 }
 
 func TestPullRequestText(t *testing.T) {
-	title, body := pullRequestText(message)
+	title, body := pullRequestText(message, "")
 	if title != "deps(go): bump go deps" {
 		t.Errorf("title = %q", title)
 	}
@@ -384,7 +388,7 @@ func TestPullRequestText(t *testing.T) {
 		t.Errorf("body = %q", body)
 	}
 
-	title, body = pullRequestText("deps(go): bump go deps\n")
+	title, body = pullRequestText("deps(go): bump go deps\n", "")
 	if title != "deps(go): bump go deps" || !strings.HasPrefix(body, "---\n") {
 		t.Errorf("without commit body: title = %q, body = %q", title, body)
 	}
