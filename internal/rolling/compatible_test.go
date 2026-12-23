@@ -8,6 +8,7 @@ import (
 
 	"github.com/bombfork/updater/internal/github"
 	"github.com/bombfork/updater/internal/packager"
+	"github.com/bombfork/updater/internal/update"
 )
 
 // fakePackager has one dependency per instance; updating the instances listed
@@ -31,7 +32,7 @@ func (f *fakePackager) Snapshot(_ context.Context, _ string, i packager.Instance
 	return packager.Snapshot{{Name: "a", Version: version}}, nil
 }
 
-func (f *fakePackager) UpdateCompatible(_ context.Context, _ string, i packager.Instance) error {
+func (f *fakePackager) UpdateCompatible(_ context.Context, _ string, i packager.Instance, _ []string) error {
 	if f.updateErr != nil {
 		return f.updateErr
 	}
@@ -63,6 +64,15 @@ func (f *fakeWorktree) Restore(context.Context) error {
 	return nil
 }
 
+func targetsOf(t *testing.T, fake *fakePackager) []update.Target {
+	t.Helper()
+	plan, err := update.NewPlan("/repo", []packager.Packager{fake}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan.Targets
+}
+
 func TestCompatible(t *testing.T) {
 	worktree := &fakeWorktree{dirty: map[string]bool{}}
 	fake := &fakePackager{
@@ -77,7 +87,7 @@ func TestCompatible(t *testing.T) {
 	host := &fakeHost{tree: "t1"}
 	sync := &Sync{Host: host, Base: "main", BaseSHA: "base"}
 
-	outcomes, err := Compatible(context.Background(), "/repo", []packager.Packager{fake}, worktree, sync)
+	outcomes, err := Compatible(context.Background(), "/repo", targetsOf(t, fake), worktree, sync)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +140,7 @@ func TestCompatibleRestoresAfterFailure(t *testing.T) {
 	}
 	sync := &Sync{Host: &fakeHost{}, Base: "main", BaseSHA: "base"}
 
-	_, err := Compatible(context.Background(), "/repo", []packager.Packager{fake}, worktree, sync)
+	_, err := Compatible(context.Background(), "/repo", targetsOf(t, fake), worktree, sync)
 	if !errors.Is(err, boom) {
 		t.Errorf("err = %v, want %v", err, boom)
 	}

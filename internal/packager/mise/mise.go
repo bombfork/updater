@@ -89,15 +89,9 @@ type lock struct {
 // command that prints the locked versions: what it lists is what is
 // installed on the machine, which is not what the repository asks for.
 func (*Packager) Snapshot(_ context.Context, root string, instance packager.Instance) (packager.Snapshot, error) {
-	path := filepath.Join(dirOf(root, instance), lockFile)
-	// The path is the one Detect found.
-	content, err := os.ReadFile(path) //nolint:gosec
+	parsed, err := readLock(root, instance)
 	if err != nil {
-		return nil, fmt.Errorf("snapshot %s: %w", instance.Scope(), err)
-	}
-	var parsed lock
-	if err := toml.Unmarshal(content, &parsed); err != nil {
-		return nil, fmt.Errorf("snapshot %s: parse %s: %w", instance.Scope(), lockFile, err)
+		return nil, err
 	}
 
 	var snapshot packager.Snapshot
@@ -116,11 +110,51 @@ func (*Packager) Snapshot(_ context.Context, root string, instance packager.Inst
 	return snapshot, nil
 }
 
+// readLock parses the lock file of an instance.
+func readLock(root string, instance packager.Instance) (lock, error) {
+	var parsed lock
+	path := filepath.Join(dirOf(root, instance), lockFile)
+	// The path is the one Detect found.
+	content, err := os.ReadFile(path) //nolint:gosec
+	if err != nil {
+		return parsed, fmt.Errorf("read the lock file of %s: %w", instance.Scope(), err)
+	}
+	if err := toml.Unmarshal(content, &parsed); err != nil {
+		return parsed, fmt.Errorf("parse the lock file of %s: %w", instance.Scope(), err)
+	}
+	return parsed, nil
+}
+
 // UpdateCompatible implements packager.Packager. `mise lock --bump` resolves
 // again what mise.toml asks for ("latest", "1.7") and keeps exact versions;
 // it never changes mise.toml and installs nothing.
-func (p *Packager) UpdateCompatible(ctx context.Context, root string, instance packager.Instance) error {
-	if _, err := p.Runner.Run(ctx, dirOf(root, instance), "mise", "lock", "--bump"); err != nil {
+//
+// With pins, the command is given the tools to bump, which are all the locked
+// tools but the pinned ones.
+func (p *Packager) UpdateCompatible(ctx context.Context, root string, instance packager.Instance, pins []string) error {
+	args := []string{"lock", "--bump"}
+	if len(pins) > 0 {
+		parsed, err := readLock(root, instance)
+		if err != nil {
+			return err
+		}
+		pinned := map[string]bool{}
+		for _, name := range pins {
+			pinned[name] = true
+		}
+		var tools []string
+		for tool := range parsed.Tools {
+			if !pinned[tool] {
+				tools = append(tools, tool)
+			}
+		}
+		if len(tools) == 0 {
+			return nil
+		}
+		sort.Strings(tools)
+		args = append(args, tools...)
+	}
+	if _, err := p.Runner.Run(ctx, dirOf(root, instance), "mise", args...); err != nil {
 		return fmt.Errorf("update %s: %w", instance.Scope(), err)
 	}
 	return nil

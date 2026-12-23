@@ -64,8 +64,9 @@ type Packager interface {
 	// Snapshot reports the current dependencies of an instance.
 	Snapshot(ctx context.Context, root string, instance Instance) (Snapshot, error)
 	// UpdateCompatible moves the dependencies of an instance to the newest
-	// versions that stay in the compatible range.
-	UpdateCompatible(ctx context.Context, root string, instance Instance) error
+	// versions that stay in the compatible range. The dependencies named in
+	// pins, as they are named in a snapshot, are left at their version.
+	UpdateCompatible(ctx context.Context, root string, instance Instance, pins []string) error
 	// PostUpdate runs what the packager needs after an update for the
 	// instance to be consistent again.
 	PostUpdate(ctx context.Context, root string, instance Instance) error

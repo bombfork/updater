@@ -120,12 +120,38 @@ func TestSnapshotErrors(t *testing.T) {
 	}
 }
 
+func TestUpdateCompatibleWithPins(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "mise.lock"), lockContent)
+	instance := packager.Instance{Packager: "mise", Dir: "."}
+
+	runner := &fakeRunner{}
+	p := &Packager{Runner: runner}
+	if err := p.UpdateCompatible(context.Background(), root, instance, []string{"node", "unknown"}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{root + ": mise lock --bump actionlint npm:prettier"}
+	if !reflect.DeepEqual(runner.calls, want) {
+		t.Errorf("calls = %q, want %q", runner.calls, want)
+	}
+
+	// Nothing is left to bump when every tool is pinned.
+	runner = &fakeRunner{}
+	p = &Packager{Runner: runner}
+	if err := p.UpdateCompatible(context.Background(), root, instance, []string{"node", "actionlint", "npm:prettier"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(runner.calls) != 0 {
+		t.Errorf("calls = %q, want none", runner.calls)
+	}
+}
+
 func TestUpdateCommands(t *testing.T) {
 	runner := &fakeRunner{}
 	p := &Packager{Runner: runner}
 	instance := packager.Instance{Packager: "mise", Dir: "tools"}
 
-	if err := p.UpdateCompatible(context.Background(), "/repo", instance); err != nil {
+	if err := p.UpdateCompatible(context.Background(), "/repo", instance, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.PostUpdate(context.Background(), "/repo", instance); err != nil {

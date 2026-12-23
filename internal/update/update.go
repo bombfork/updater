@@ -4,10 +4,58 @@ package update
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
 
 	"github.com/bombfork/updater/internal/commit"
+	"github.com/bombfork/updater/internal/config"
 	"github.com/bombfork/updater/internal/packager"
 )
+
+// Target is a packager instance updater manages, with its configuration.
+type Target struct {
+	Packager packager.Packager
+	Instance packager.Instance
+	Config   config.Instance
+}
+
+// Plan sorts the instances detected in a repository by how the configuration
+// treats them.
+type Plan struct {
+	// Targets are the instances to update.
+	Targets []Target
+	// Disabled are the instances the configuration turns off.
+	Disabled []packager.Instance
+	// Unknown are the instances the configuration does not list. They are
+	// left alone until it does.
+	Unknown []packager.Instance
+}
+
+// NewPlan detects the instances of the given packagers under root and applies
+// cfg to them. A nil cfg, for a repository without configuration file, makes
+// every instance a target.
+func NewPlan(root string, packagers []packager.Packager, cfg *config.Config) (Plan, error) {
+	var plan Plan
+	for _, p := range packagers {
+		instances, err := p.Detect(root)
+		if err != nil {
+			return plan, err
+		}
+		for _, instance := range instances {
+			settings, status := cfg.For(instance.Scope())
+			switch status {
+			case config.Disabled:
+				plan.Disabled = append(plan.Disabled, instance)
+			case config.Unknown:
+				plan.Unknown = append(plan.Unknown, instance)
+			default:
+				plan.Targets = append(plan.Targets, Target{Packager: p, Instance: instance, Config: settings})
+			}
+		}
+	}
+	return plan, nil
+}
 
 // Result is the outcome of updating one instance.
 type Result struct {
@@ -18,39 +66,37 @@ type Result struct {
 	Message string
 }
 
-// Compatible applies the compatible updates of every instance of the given
-// packagers under root, in the working tree, and returns one result per
-// instance. It stops at the first failure.
-func Compatible(ctx context.Context, root string, packagers []packager.Packager) ([]Result, error) {
+// Compatible applies the compatible updates of every target, in the working
+// tree, and returns one result per target. It stops at the first failure.
+func Compatible(ctx context.Context, root string, targets []Target) ([]Result, error) {
 	var results []Result
-	for _, p := range packagers {
-		instances, err := p.Detect(root)
+	for _, target := range targets {
+		result, err := Instance(ctx, root, target)
 		if err != nil {
 			return results, err
 		}
-		for _, instance := range instances {
-			result, err := Instance(ctx, root, p, instance)
-			if err != nil {
-				return results, err
-			}
-			results = append(results, result)
-		}
+		results = append(results, result)
 	}
 	return results, nil
 }
 
-// Instance applies the compatible updates of one instance in the working tree.
-func Instance(ctx context.Context, root string, p packager.Packager, instance packager.Instance) (Result, error) {
+// shell runs the post-update commands given in the configuration. Tests
+// replace it.
+var shell packager.Runner = packager.ExecRunner{}
+
+// Instance applies the compatible updates of one target in the working tree.
+func Instance(ctx context.Context, root string, target Target) (Result, error) {
+	p, instance := target.Packager, target.Instance
 	result := Result{Instance: instance}
 
 	before, err := p.Snapshot(ctx, root, instance)
 	if err != nil {
 		return result, err
 	}
-	if err := p.UpdateCompatible(ctx, root, instance); err != nil {
+	if err := p.UpdateCompatible(ctx, root, instance, target.Config.Pin); err != nil {
 		return result, err
 	}
-	if err := p.PostUpdate(ctx, root, instance); err != nil {
+	if err := postUpdate(ctx, root, target); err != nil {
 		return result, err
 	}
 	// Taken after the post-update command: an update that it reverted must
@@ -61,8 +107,44 @@ func Instance(ctx context.Context, root string, p packager.Packager, instance pa
 	}
 
 	result.Changes = packager.Diff(before, after)
+	if err := checkPins(instance, target.Config.Pin, result.Changes); err != nil {
+		return result, err
+	}
 	if len(result.Changes) > 0 {
 		result.Message = commit.CompatibleMessage(instance, result.Changes)
 	}
 	return result, nil
+}
+
+// postUpdate runs the command of the configuration when there is one, and
+// the packager's own otherwise.
+func postUpdate(ctx context.Context, root string, target Target) error {
+	command := target.Config.PostUpdate
+	if command == "" {
+		return target.Packager.PostUpdate(ctx, root, target.Instance)
+	}
+	dir := filepath.Join(root, filepath.FromSlash(target.Instance.Dir))
+	if _, err := shell.Run(ctx, dir, "sh", "-c", command); err != nil {
+		return fmt.Errorf("post-update command of %s: %w", target.Instance.Scope(), err)
+	}
+	return nil
+}
+
+// checkPins refuses a result in which a pinned dependency moved. A pin that
+// a packager fails to honour must not end up in a pull request.
+func checkPins(instance packager.Instance, pins []string, changes []packager.Change) error {
+	pinned := map[string]bool{}
+	for _, name := range pins {
+		pinned[name] = true
+	}
+	var moved []string
+	for _, c := range changes {
+		if pinned[c.Name] {
+			moved = append(moved, c.Name)
+		}
+	}
+	if len(moved) > 0 {
+		return fmt.Errorf("%s: the update changed pinned dependencies: %s", instance.Scope(), strings.Join(moved, ", "))
+	}
+	return nil
 }

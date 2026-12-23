@@ -210,18 +210,22 @@ func (*Packager) Snapshot(_ context.Context, root string, instance packager.Inst
 // UpdateCompatible implements packager.Packager. Each pin moves to the newest
 // tag of the same major, or, when it follows a moving tag such as v6, to the
 // commit that tag now points at.
-func (p *Packager) UpdateCompatible(ctx context.Context, root string, instance packager.Instance) error {
+func (p *Packager) UpdateCompatible(ctx context.Context, root string, instance packager.Instance, pins []string) error {
 	found, err := files(root)
 	if err != nil {
 		return fmt.Errorf("update %s: %w", instance.Scope(), err)
 	}
 	tags := map[string][]Tag{}
+	pinned := map[string]bool{}
+	for _, name := range pins {
+		pinned[name] = true
+	}
 
 	for file, lines := range found {
 		changed := false
 		for i, line := range lines {
 			current, m, ok := parsePin(line)
-			if !ok {
+			if !ok || pinned[current.action] {
 				continue
 			}
 			if _, known := tags[current.repo]; !known {

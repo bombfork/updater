@@ -27,37 +27,31 @@ type InstanceOutcome struct {
 	Outcome
 }
 
-// Compatible maintains the compatible pull request of every instance of the
-// given packagers. Each instance is updated on its own from HEAD: the
-// working tree is restored after each one and is left as it was found.
-func Compatible(ctx context.Context, root string, packagers []packager.Packager, worktree Worktree, sync *Sync) ([]InstanceOutcome, error) {
+// Compatible maintains the compatible pull request of every target. Each
+// instance is updated on its own from HEAD: the working tree is restored
+// after each one and is left as it was found.
+func Compatible(ctx context.Context, root string, targets []update.Target, worktree Worktree, sync *Sync) ([]InstanceOutcome, error) {
 	var outcomes []InstanceOutcome
-	for _, p := range packagers {
-		instances, err := p.Detect(root)
+	for _, target := range targets {
+		outcome, err := compatibleInstance(ctx, root, target, worktree, sync)
 		if err != nil {
 			return outcomes, err
 		}
-		for _, instance := range instances {
-			outcome, err := compatibleInstance(ctx, root, p, instance, worktree, sync)
-			if err != nil {
-				return outcomes, err
-			}
-			outcomes = append(outcomes, outcome)
-		}
+		outcomes = append(outcomes, outcome)
 	}
 	return outcomes, nil
 }
 
-func compatibleInstance(ctx context.Context, root string, p packager.Packager, instance packager.Instance, worktree Worktree, sync *Sync) (out InstanceOutcome, err error) {
-	out.Instance = instance
-	out.Branch = CompatibleBranch(instance)
+func compatibleInstance(ctx context.Context, root string, target update.Target, worktree Worktree, sync *Sync) (out InstanceOutcome, err error) {
+	out.Instance = target.Instance
+	out.Branch = CompatibleBranch(target.Instance)
 
 	// Whatever happens, the next instance must start from HEAD.
 	defer func() {
 		err = errors.Join(err, worktree.Restore(ctx))
 	}()
 
-	result, err := update.Instance(ctx, root, p, instance)
+	result, err := update.Instance(ctx, root, target)
 	if err != nil {
 		return out, err
 	}
