@@ -9,6 +9,7 @@ Sibling of [bombfork/releaser](https://github.com/bombfork/releaser), with the s
 ## Usage
 
 ```bash
+updater generate        # write the workflow that runs updater in the repository
 updater init            # write .github/updater.yaml for the instances found
 updater detect          # list the packager instances found and how they are treated
 updater update          # apply compatible updates to the working tree, print the commit messages
@@ -96,6 +97,19 @@ GH_TOKEN=$(gh auth token) updater run --dry-run
 All commands take `--repo-root` (default `.`). The design is described in [docs/design](docs/design/README.md).
 
 ## GitHub Action
+
+`updater generate` writes the workflow below into `.github/workflows/updater.yml`, with every action pinned to a commit and the updater action pinned to the release that wrote it:
+
+```bash
+updater generate \
+  --app-id-var MAINTENANCE_APP_ID \
+  --app-installation-id-var MAINTENANCE_APP_INST_ID \
+  --app-private-key-secret MAINTENANCE_APP_PEM
+```
+
+It sets up mise when the repository has a mise configuration, Go when it only has Go modules. `--cron` and `--branch` change the schedule and the default branch; `--force` replaces an existing file.
+
+The file is a starting point that belongs to the repository: add steps after the action, to announce the pull requests opened for instance. It is not marked as generated, so updater keeps its pinned actions up to date like those of any workflow, its own included.
 
 The action downloads the released `updater` binary and runs `updater run`. It does not install the packagers: set up what your repository uses (here, Go) before it. mise only has to be installed, not its tools.
 
