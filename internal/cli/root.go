@@ -27,7 +27,7 @@ bombfork updater — https://github.com/bombfork/updater`,
 
 	root.PersistentFlags().String(RepoRootFlag, ".", "Path to the repository root the updater operates on")
 
-	root.AddCommand(newInitCommand(), newDetectCommand(), newUpdateCommand(), newRunCommand())
+	root.AddCommand(newInitCommand(), newGenerateCommand(), newDetectCommand(), newUpdateCommand(), newRunCommand())
 
 	return root
 }
