@@ -61,7 +61,8 @@ instances:
 
 - `updater init` writes the file from what it finds, or adds the instances an existing file does not list.
 - With a file, an instance that is not listed is left alone. `updater run` proposes to add it, in a pull request of its own on the branch `updater/configuration`.
-- A pinned dependency is frozen. For Go, the other modules then move to the newest versions compatible with the pins.
+- A pinned dependency is frozen. For Go, the other modules then move to the newest versions compatible with the pins. Nothing lists what a pin held back, so pins can hide available updates: use them for a reason, not by default.
+- No pin is needed to keep the `go` line of `go.mod` low: it only rises when an updated dependency requires it, to what that dependency requires, and the pull request says so.
 - `no_major: [name, ...]` is accepted and will apply once major updates exist.
 - Unknown keys are errors.
 

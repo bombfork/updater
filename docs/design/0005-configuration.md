@@ -74,6 +74,16 @@ Platform requirements can be pinned like dependencies. Pinning `go` in a Go
 module is how a raise of the `go` line is refused (see 0002): dependencies
 then move to the newest versions that still accept that Go version.
 
+A pin is not needed to keep the `go` line low. Without one, the line only
+rises when an updated dependency requires it, to exactly what that
+dependency requires, and the raise is reported. It never follows the Go
+installed or the `toolchain` line.
+
+A pin holds back more than what it names, and silently: the modules that
+would need a newer version of a pinned one stay behind too, and nothing
+lists the versions that were not taken. A repository with pins can fall
+behind, security fixes included, while its pull requests look complete.
+
 Whatever the packager did, an update in which a pinned dependency moved is
 refused.
 
