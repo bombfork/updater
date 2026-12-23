@@ -4,7 +4,7 @@ A CLI and companion GitHub Action to automate dependency updates of a project on
 
 Sibling of [bombfork/releaser](https://github.com/bombfork/releaser), with the same shape: a configuration file in the consumer repository, a single-binary CLI (`updater`), and a workflow that runs the CLI.
 
-> Early stage: compatible updates of Go modules, mise tools and pinned GitHub Actions, each proposed in a pull request. Major updates get a pull request per dependency. Other packagers are not there yet.
+> Early stage: compatible updates of Go modules, Rust crates, mise tools and pinned GitHub Actions, each proposed in a pull request. Major updates get a pull request per dependency. Other packagers are not there yet.
 
 ## Usage
 
@@ -36,10 +36,11 @@ Indirect:
 | Packager | Instance | Compatible update |
 |---|---|---|
 | Go modules | a `go.mod` file | `go get -u -t ./...`, and the `toolchain` line moved to the latest Go release when there is one |
+| Cargo | a `Cargo.lock` file next to its `Cargo.toml` | `cargo update`: the lock file moves within what `Cargo.toml` accepts |
 | mise | a `mise.lock` file | `mise lock --bump`: tools asked as `latest` or as a prefix move, exact versions stay |
 | GitHub Actions | the workflows and composite actions of the repository | each pinned action moves to the newest tag of its major; a commit pinned for a moving tag (`# v6`) moves to where the tag points now |
 
-mise tools are only managed when a `mise.lock` is committed (create it with `mise lock`). Without it the versions in use are not written in the repository, so there is nothing to update.
+mise tools are only managed when a `mise.lock` is committed (create it with `mise lock`), and crates when a `Cargo.lock` is. Without a lock file the versions in use are not written in the repository, so there is nothing to update.
 
 Pinned actions keep their form: `owner/action@<commit> # v1.2.3` stays a commit with its tag in the comment. A `version` input holding the same tag, as the updater and releaser actions take, follows. That covers updater's own pin: once a repository uses the action, updater proposes its own upgrades. Branch references, commits without a version comment and generated files ("Do not edit by hand") are left alone.
 
@@ -60,7 +61,7 @@ deps(go): bump github.com/google/go-github to v93
 |---|---|
 | Go modules | requires the new module path and rewrites the imports to it |
 | GitHub Actions | moves every pin of the action to the new major, keeping its form |
-| mise | no major updates |
+| Cargo, mise | no major updates |
 
 updater does the mechanical part. If the new major changed its API, the pull request is opened anyway and its checks fail: that is the signal that someone has to finish it, by pushing to the branch. updater then leaves the pull request alone.
 
@@ -86,7 +87,7 @@ instances:
 
 - `updater init` writes the file from what it finds, or adds the instances an existing file does not list.
 - With a file, an instance that is not listed is left alone. `updater run` proposes to add it, in a pull request of its own on the branch `updater/configuration`.
-- A pinned dependency is frozen. For Go, the other modules then move to the newest versions compatible with the pins. Nothing lists what a pin held back, so pins can hide available updates: use them for a reason, not by default.
+- A pinned dependency is frozen. For Go, the other modules then move to the newest versions compatible with the pins. An update that would still move a pinned dependency is refused, with its name: something else requires its new version, and has to be pinned too. Crates released together (`serde`, `serde_core`, `serde_derive`) are the usual case. Nothing lists what a pin held back, so pins can hide available updates: use them for a reason, not by default.
 - No pin is needed to keep the `go` line of `go.mod` low: it only rises when an updated dependency requires it, to what that dependency requires, and the pull request says so.
 - `no_major: [name, ...]` stops major pull requests for those dependencies; compatible updates still apply.
 - Unknown keys are errors.
