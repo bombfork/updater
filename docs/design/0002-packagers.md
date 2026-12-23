@@ -135,12 +135,9 @@ In the snapshot:
   dependencies.
 - One graph can hold several versions of a crate, one per line of
   compatible versions: the major, or the minor for `0.x`. Such a crate is
-  one dependency per line, `syn (1)` and `syn (2)`, so that an update of one
-  of them reads as such.
-
-Cargo has no major updates yet. Stable cargo cannot list the dependencies
-that have a newer incompatible version in a form meant for tools, and
-`cargo upgrade` belongs to cargo-edit, which is not always installed.
+  one dependency per version. The newest keeps the name of the crate, which
+  is what people mean by it; the others add their line, as in `syn (1)`. The
+  name of the newest does not change when an older version comes or goes.
 
 ## mise
 
@@ -222,6 +219,7 @@ major pull requests.
 | Packager | A major is | Listing | Update |
 |---|---|---|---|
 | Go | a new module path: `example.com/mod/v2`, `gopkg.in/yaml.v3` | for each module `go.mod` requires directly, ask for the following paths with `go list -m <path>@latest` until one does not exist | `go get <new path>@latest`, then rewrite the imports of the module's Go files to the new path |
+| Cargo | a version on another line: another major, or another minor for `0.x` | for each crate the workspace depends on and takes from crates.io, compare the locked version with the newest one in the crates.io sparse index | `cargo upgrade --incompatible allow --package <crate>`, from cargo-edit |
 | GitHub Actions | a tag of a higher major | compare the oldest major an action is pinned to with its newest tag | every pin of the action on an older major moves and keeps its form; a pin on `v6` goes to `v7`, a full version to the newest of the new major; the `version` input follows |
 
 A dependency is named without its version in a major: `github.com/google/go-github`,
@@ -233,12 +231,28 @@ cannot do alone". Imports are found with the Go parser, so a path in a
 string or a comment is not touched, and the files of nested modules and of
 `vendor` are left alone.
 
+For Cargo, listing and updating use different tools on purpose. Stable
+cargo has no command that lists newer incompatible versions for tools
+(`cargo update --breaking` is unstable), while `cargo metadata` and the
+crates.io index are both structured. The update, on the other hand, has to
+rewrite a requirement that can be written in a member, in the workspace, for
+a target or among the development dependencies: cargo-edit knows all of
+them.
+
+cargo-edit is therefore required wherever updater runs on a repository with
+a Cargo instance. Without it the run fails and says what to install. The
+alternative, listing no major, would let a repository miss all of them
+without a sign, which is the same reason a major that cannot be applied
+fails the run (see 0003).
+
 updater goes straight to the newest major. One pull request per major in
 between would mean many pull requests for a dependency that is far behind,
 none of which is the one to merge.
 
 ## Open
 
+- Cargo majors only look at crates.io. A crate from another registry or
+  from git is never proposed.
 - mise has no major updates. Moving a tool past what `mise.toml` asks for
   rewrites `mise.toml`, and an exact version there can be tied to another
   file, as hk's is to `hk.pkl`.

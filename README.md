@@ -61,7 +61,8 @@ deps(go): bump github.com/google/go-github to v93
 |---|---|
 | Go modules | requires the new module path and rewrites the imports to it |
 | GitHub Actions | moves every pin of the action to the new major, keeping its form |
-| Cargo, mise | no major updates |
+| Cargo | raises the requirement in `Cargo.toml` and updates the lock file, with `cargo upgrade` from [cargo-edit](https://github.com/killercup/cargo-edit), which must be installed where updater runs: without it the run fails and says so. For a `0.x` crate, the next minor is a major |
+| mise | no major updates |
 
 updater does the mechanical part. If the new major changed its API, the pull request is opened anyway and its checks fail: that is the signal that someone has to finish it, by pushing to the branch. updater then leaves the pull request alone.
 
@@ -136,7 +137,7 @@ It sets up mise when the repository has a mise configuration, Go when it only ha
 
 The file is a starting point that belongs to the repository: add steps after the action, to announce the pull requests opened for instance. It is not marked as generated, so updater keeps its pinned actions up to date like those of any workflow, its own included.
 
-The action downloads the released `updater` binary and runs `updater run`. It does not install the packagers: set up what your repository uses (here, Go) before it. mise only has to be installed, not its tools.
+The action downloads the released `updater` binary and runs `updater run`. It does not install the packagers: set up what your repository uses (here, Go) before it. mise only has to be installed, not its tools. A repository with Rust crates also needs cargo-edit, which the major updates of crates use.
 
 ```yaml
 name: updater
