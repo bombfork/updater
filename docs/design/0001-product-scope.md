@@ -40,5 +40,5 @@ task and hand the result to `peter-evans/create-pull-request` as one commit.
 ## Order of delivery
 
 1. Go modules and Cargo, the two packagers of the current consumers
-   (gh-token-go, syld).
+   (gh-token-go, syld). Both done.
 2. mise tools and pinned GitHub Actions in workflows (both done).

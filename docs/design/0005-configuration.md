@@ -67,6 +67,7 @@ Packagers hold pins back in their own way:
 | Packager | How |
 |---|---|
 | Go | the go command cannot hold a module back during `go get -u`, so pinned modules are put back afterwards with one `go get` at their previous versions, which also takes back whatever needed a newer one |
+| Cargo | `cargo update` is given the crates to update, without the pinned ones. A crate present at several versions is pinned by its name, all versions at once |
 | mise | `mise lock --bump` is given the tools to bump, without the pinned ones |
 | GitHub Actions | pinned actions are skipped |
 
@@ -86,6 +87,12 @@ behind, security fixes included, while its pull requests look complete.
 
 Whatever the packager did, an update in which a pinned dependency moved is
 refused.
+
+That happens when something that is not pinned requires the new version of
+a pinned dependency, and the packager follows. Crates released together
+are the usual case: `serde` requires `serde_core` at its exact version, so
+pinning one of them takes pinning the others. The error says which
+dependency moved.
 
 ## Refused majors
 

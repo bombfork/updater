@@ -111,6 +111,37 @@ update. A module without that line does not get one. The `go` line is the
 opposite: updater never raises it on its own, and reports it when a
 dependency does (see "Platform requirements").
 
+## Cargo
+
+In `internal/packager/cargo`. An instance is a directory holding a
+`Cargo.lock` next to its `Cargo.toml`: a workspace, or a package outside of
+one. cargo writes one lock file per workspace, at its root, so the members
+of a workspace are not instances of their own.
+
+| Step | Command |
+|---|---|
+| Snapshot | `cargo metadata --format-version 1` |
+| Compatible update | `cargo update` |
+| Post-update | none |
+
+As for mise, the lock file decides: a library that does not commit its
+`Cargo.lock` has no version written in the repository, and `cargo update`
+changes nothing else. `Cargo.toml` is never touched by a compatible update.
+
+In the snapshot:
+
+- A crate is direct when a package of the workspace depends on it. The
+  packages of the workspace and those taken from a local path are not
+  dependencies.
+- One graph can hold several versions of a crate, one per line of
+  compatible versions: the major, or the minor for `0.x`. Such a crate is
+  one dependency per line, `syn (1)` and `syn (2)`, so that an update of one
+  of them reads as such.
+
+Cargo has no major updates yet. Stable cargo cannot list the dependencies
+that have a newer incompatible version in a form meant for tools, and
+`cargo upgrade` belongs to cargo-edit, which is not always installed.
+
 ## mise
 
 In `internal/packager/mise`. An instance is a directory holding a
