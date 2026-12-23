@@ -1,3 +1,5 @@
+github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
+github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/bombfork/gh-token-go v0.6.14 h1:9GDZDYiZmLPNIDLUejCFrZ3BHD3K7i2WyoV9HxBeunI=
 github.com/bombfork/gh-token-go v0.6.14/go.mod h1:zOv+wHbOyeKxoCjJRem1CPpnmPrRIIc7EEso60CnPLM=
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
