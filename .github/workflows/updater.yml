@@ -3,9 +3,15 @@ name: updater
 # Runs updater on its own repository: built from the checked out commit, or
 # through the action with a released binary. The weekly run builds from
 # source, so it exercises what is on the default branch.
+#
+# It also runs when a dependency update lands on the default branch: merging
+# one updater pull request leaves the others behind, and they must be up to
+# date to be merged. This run rebuilds them.
 on:
   schedule:
     - cron: '0 2 * * 6'  # Every Saturday at 02:00 UTC
+  push:
+    branches: ["main"]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -28,8 +34,14 @@ permissions:
 
 jobs:
   source:
-    # A scheduled run has no inputs.
-    if: ${{ !inputs.released_version }}
+    # A scheduled run has no inputs. A push only counts when one of its
+    # commits is a dependency update: push triggers cannot filter on commit
+    # messages, so the job is skipped instead. In the JSON form of the
+    # messages, each one starts right after a double quote.
+    if: >-
+      ${{ !inputs.released_version &&
+          (github.event_name != 'push' ||
+           contains(toJSON(github.event.commits.*.message), '"deps(')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -47,7 +59,7 @@ jobs:
         run: ./updater run $DRY_RUN
 
   action:
-    if: inputs.released_version != ''
+    if: ${{ inputs.released_version }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
