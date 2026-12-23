@@ -98,6 +98,14 @@ instances:
 
 `updater detect` shows how each instance is treated: `managed`, `disabled` or `not in the configuration`.
 
+### Branch names
+
+Every branch updater creates starts with `updater/`: `updater/go/compatible`, `updater/cargo/major/rusqlite`, `updater/configuration`.
+
+The names above them must stay free. In git a name is either a branch or the start of other branches, never both: a branch named `updater` leaves no room for `updater/go/compatible`, and neither does a branch named `updater/go`. `updater run` checks this before it writes anything, also with `--dry-run`, and stops with the name of the branch in the way, to rename or delete.
+
+A typical case is the pull request that sets updater up, when its own branch is called `updater`.
+
 ### Pull requests
 
 On each run, `updater run`:

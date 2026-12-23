@@ -28,12 +28,17 @@ func (s *stubWorktree) Restore(context.Context) error {
 	return nil
 }
 
-// stubHost is an empty repository that accepts everything.
+// stubHost is a repository that accepts everything, and is empty but for the
+// branches listed in existing.
 type stubHost struct {
-	opened []string
+	opened   []string
+	existing map[string]bool
 }
 
-func (*stubHost) Branch(context.Context, string) (*github.Branch, error) {
+func (s *stubHost) Branch(_ context.Context, name string) (*github.Branch, error) {
+	if s.existing[name] {
+		return &github.Branch{SHA: "c1"}, nil
+	}
 	return nil, github.ErrNotFound
 }
 
@@ -133,6 +138,26 @@ deps(stub): bump stub deps
 	}
 	if len(host.opened) != 0 {
 		t.Errorf("dry run opened %q", host.opened)
+	}
+}
+
+func TestRunCommandStopsOnABranchInTheWay(t *testing.T) {
+	for _, dryRun := range []bool{false, true} {
+		host := withRunEnv(t, true, packager.Instance{Packager: "stub", Dir: "."})
+		host.existing = map[string]bool{"updater": true}
+
+		args := []string{"run"}
+		if dryRun {
+			args = append(args, "--dry-run")
+		}
+		got, err := run(t, args...)
+		if err == nil || !strings.Contains(err.Error(), `a branch named "updater" is in the way`) {
+			t.Errorf("dry run %v: err = %v, want the branch to be named", dryRun, err)
+		}
+		// Nothing is updated or proposed once the branch is found.
+		if strings.Contains(got, "==>") || len(host.opened) != 0 {
+			t.Errorf("dry run %v: output = %q, opened = %q; want nothing done", dryRun, got, host.opened)
+		}
 	}
 }
 

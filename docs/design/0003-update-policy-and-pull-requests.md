@@ -48,6 +48,14 @@ whose name is a directory prefix of another, as `updater/go` and
 `updater/go/tools` would be. A workspace directory named `compatible` or
 `major` is the one case that still clashes.
 
+The names above these branches are reserved. Git stores a name either as a
+branch or as the start of other branches, so a branch named `updater`, or
+`updater/go`, makes the creation of everything under it fail, and GitHub
+answers with a 422 that gives no reason. A run therefore starts by looking
+for a branch at each of those levels, for the instances it is about to
+handle, and stops with its name when there is one: once, before anything is
+written, in a dry run as well.
+
 A branch holds a single commit on top of the commit updater ran on. It is
 left as it is when it already holds exactly that; otherwise a new commit
 replaces it. The commit is created through the GitHub API as the GitHub App

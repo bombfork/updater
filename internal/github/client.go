@@ -216,6 +216,11 @@ func (r *Repo) SetBranch(ctx context.Context, branch, sha string) error {
 		}
 	case is404(err):
 		if _, _, err := r.gh.Git.CreateRef(ctx, r.owner, r.name, gh.CreateRef{Ref: "refs/" + ref, SHA: sha}); err != nil {
+			if isUnprocessable(err) {
+				// GitHub answers 422 without a reason when git cannot
+				// store the name.
+				return fmt.Errorf("create branch %s: %w (a branch whose name is the start of this one, or continues it, may be in the way)", branch, err)
+			}
 			return fmt.Errorf("create branch %s: %w", branch, err)
 		}
 	default:
