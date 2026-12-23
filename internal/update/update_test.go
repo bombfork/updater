@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bombfork/updater/internal/config"
 	"github.com/bombfork/updater/internal/packager"
 )
 
@@ -19,6 +20,8 @@ type fakePackager struct {
 	reverted  map[string]packager.Snapshot
 	updateErr error
 	steps     []string
+	// pins are the ones given to the last update.
+	pins []string
 }
 
 func (f *fakePackager) Name() string { return "fake" }
@@ -30,8 +33,9 @@ func (f *fakePackager) Snapshot(_ context.Context, _ string, i packager.Instance
 	return f.current[i.Dir], nil
 }
 
-func (f *fakePackager) UpdateCompatible(_ context.Context, _ string, i packager.Instance) error {
+func (f *fakePackager) UpdateCompatible(_ context.Context, _ string, i packager.Instance, pins []string) error {
 	f.steps = append(f.steps, "update "+i.Dir)
+	f.pins = pins
 	if f.updateErr != nil {
 		return f.updateErr
 	}
@@ -49,6 +53,17 @@ func (f *fakePackager) PostUpdate(_ context.Context, _ string, i packager.Instan
 	return nil
 }
 
+// targetsOf makes every instance of the fake a target, as a repository
+// without configuration does.
+func targetsOf(t *testing.T, fake *fakePackager) []Target {
+	t.Helper()
+	plan, err := NewPlan("/repo", []packager.Packager{fake}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan.Targets
+}
+
 func TestCompatible(t *testing.T) {
 	root := packager.Instance{Packager: "fake", Dir: "."}
 	tools := packager.Instance{Packager: "fake", Dir: "tools"}
@@ -63,7 +78,7 @@ func TestCompatible(t *testing.T) {
 		},
 	}
 
-	results, err := Compatible(context.Background(), "/repo", []packager.Packager{fake})
+	results, err := Compatible(context.Background(), "/repo", targetsOf(t, fake))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +116,7 @@ func TestCompatibleIgnoresRevertedUpdate(t *testing.T) {
 		reverted:  map[string]packager.Snapshot{".": before},
 	}
 
-	results, err := Compatible(context.Background(), "/repo", []packager.Packager{fake})
+	results, err := Compatible(context.Background(), "/repo", targetsOf(t, fake))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +133,7 @@ func TestCompatibleStopsOnFailure(t *testing.T) {
 		updateErr: boom,
 	}
 
-	results, err := Compatible(context.Background(), "/repo", []packager.Packager{fake})
+	results, err := Compatible(context.Background(), "/repo", targetsOf(t, fake))
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want %v", err, boom)
 	}
@@ -126,6 +141,99 @@ func TestCompatibleStopsOnFailure(t *testing.T) {
 		t.Errorf("results = %+v, want none", results)
 	}
 	if want := []string{"snapshot .", "update ."}; !reflect.DeepEqual(fake.steps, want) {
+		t.Errorf("steps = %q, want %q", fake.steps, want)
+	}
+}
+
+func TestNewPlanAppliesConfiguration(t *testing.T) {
+	fake := &fakePackager{instances: []packager.Instance{
+		{Packager: "fake", Dir: "."},
+		{Packager: "fake", Dir: "tools"},
+		{Packager: "fake", Dir: "new"},
+	}}
+	cfg := &config.Config{Instances: map[string]config.Instance{
+		"fake":       {Pin: []string{"a"}},
+		"fake/tools": {Disabled: true},
+	}}
+
+	plan, err := NewPlan("/repo", []packager.Packager{fake}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Targets) != 1 || plan.Targets[0].Instance.Dir != "." || !reflect.DeepEqual(plan.Targets[0].Config.Pin, []string{"a"}) {
+		t.Errorf("targets = %+v, want the root instance with its pin", plan.Targets)
+	}
+	if want := []packager.Instance{{Packager: "fake", Dir: "tools"}}; !reflect.DeepEqual(plan.Disabled, want) {
+		t.Errorf("disabled = %+v, want %+v", plan.Disabled, want)
+	}
+	if want := []packager.Instance{{Packager: "fake", Dir: "new"}}; !reflect.DeepEqual(plan.Unknown, want) {
+		t.Errorf("unknown = %+v, want %+v", plan.Unknown, want)
+	}
+}
+
+func TestInstancePassesPins(t *testing.T) {
+	instance := packager.Instance{Packager: "fake", Dir: "."}
+	fake := &fakePackager{
+		current: map[string]packager.Snapshot{".": {{Name: "a", Version: "1.0.0"}, {Name: "b", Version: "1.0.0"}}},
+		updated: map[string]packager.Snapshot{".": {{Name: "a", Version: "1.0.0"}, {Name: "b", Version: "1.1.0"}}},
+	}
+	target := Target{Packager: fake, Instance: instance, Config: config.Instance{Pin: []string{"a"}}}
+
+	result, err := Instance(context.Background(), "/repo", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(fake.pins, []string{"a"}) {
+		t.Errorf("pins given to the packager = %q, want [a]", fake.pins)
+	}
+	if want := []packager.Change{{Name: "b", From: "1.0.0", To: "1.1.0"}}; !reflect.DeepEqual(result.Changes, want) {
+		t.Errorf("changes = %+v, want %+v", result.Changes, want)
+	}
+}
+
+func TestInstanceRefusesAMovedPin(t *testing.T) {
+	instance := packager.Instance{Packager: "fake", Dir: "."}
+	// This packager ignores the pin.
+	fake := &fakePackager{
+		current: map[string]packager.Snapshot{".": {{Name: "a", Version: "1.0.0"}}},
+		updated: map[string]packager.Snapshot{".": {{Name: "a", Version: "1.1.0"}}},
+	}
+	target := Target{Packager: fake, Instance: instance, Config: config.Instance{Pin: []string{"a"}}}
+
+	_, err := Instance(context.Background(), "/repo", target)
+	if err == nil || !strings.Contains(err.Error(), "pinned dependencies: a") {
+		t.Errorf("err = %v, want a pinned dependency error", err)
+	}
+}
+
+// recordingShell stands for the shell that runs post-update commands.
+type recordingShell struct {
+	calls []string
+}
+
+func (r *recordingShell) Run(_ context.Context, dir string, name string, args ...string) ([]byte, error) {
+	r.calls = append(r.calls, dir+": "+name+" "+strings.Join(args, " "))
+	return nil, nil
+}
+
+func TestInstanceRunsConfiguredPostUpdate(t *testing.T) {
+	recorded := &recordingShell{}
+	previous := shell
+	shell = recorded
+	t.Cleanup(func() { shell = previous })
+
+	instance := packager.Instance{Packager: "fake", Dir: "tools"}
+	fake := &fakePackager{current: map[string]packager.Snapshot{}}
+	target := Target{Packager: fake, Instance: instance, Config: config.Instance{PostUpdate: "mise run generate"}}
+
+	if _, err := Instance(context.Background(), "/repo", target); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/repo/tools: sh -c mise run generate"}; !reflect.DeepEqual(recorded.calls, want) {
+		t.Errorf("shell calls = %q, want %q", recorded.calls, want)
+	}
+	// The packager's own post-update command is replaced, not added to.
+	if want := []string{"snapshot tools", "update tools", "snapshot tools"}; !reflect.DeepEqual(fake.steps, want) {
 		t.Errorf("steps = %q, want %q", fake.steps, want)
 	}
 }

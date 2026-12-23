@@ -1,15 +1,19 @@
 package cli
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
 
+	"github.com/bombfork/updater/internal/config"
 	"github.com/bombfork/updater/internal/packager"
 	"github.com/bombfork/updater/internal/packager/actions"
 	"github.com/bombfork/updater/internal/packager/golang"
 	"github.com/bombfork/updater/internal/packager/mise"
+	"github.com/bombfork/updater/internal/update"
 )
 
 // packagers returns the packagers updater knows. Tests replace it.
@@ -26,6 +30,32 @@ func packagerToken() string {
 		}
 	}
 	return ""
+}
+
+// planFor loads the configuration of the repository at root and sorts the
+// instances detected there.
+func planFor(root string) (update.Plan, error) {
+	cfg, err := config.Load(root)
+	if err != nil {
+		return update.Plan{}, err
+	}
+	return update.NewPlan(root, packagers(), cfg)
+}
+
+// reportSkipped prints one line per instance the configuration keeps
+// updater away from.
+func reportSkipped(out io.Writer, plan update.Plan) error {
+	for _, instance := range plan.Disabled {
+		if _, err := fmt.Fprintf(out, "==> %s: disabled in %s\n", instance.Scope(), config.Path); err != nil {
+			return err
+		}
+	}
+	for _, instance := range plan.Unknown {
+		if _, err := fmt.Fprintf(out, "==> %s: not in %s, left alone\n", instance.Scope(), config.Path); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // repoRoot returns the absolute path given by the repo-root flag.

@@ -26,11 +26,18 @@ request is opened.`,
 			if err != nil {
 				return err
 			}
-			results, runErr := update.Compatible(cmd.Context(), root, packagers())
+			plan, err := planFor(root)
+			if err != nil {
+				return err
+			}
+			results, runErr := update.Compatible(cmd.Context(), root, plan.Targets)
 
 			// Instances updated before a failure are still reported: their
 			// files have changed.
 			out := cmd.OutOrStdout()
+			if err := reportSkipped(out, plan); err != nil {
+				return err
+			}
 			for _, result := range results {
 				scope := result.Instance.Scope()
 				if len(result.Changes) == 0 {
@@ -43,7 +50,7 @@ request is opened.`,
 					return err
 				}
 			}
-			if runErr == nil && len(results) == 0 {
+			if runErr == nil && len(results)+len(plan.Disabled)+len(plan.Unknown) == 0 {
 				if _, err := fmt.Fprintln(out, "no packager instance found"); err != nil {
 					return err
 				}

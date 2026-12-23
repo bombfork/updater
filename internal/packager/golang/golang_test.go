@@ -177,8 +177,36 @@ func TestUpdateCommands(t *testing.T) {
 	tests := []struct {
 		name  string
 		goMod string
+		pins  []string
 		want  []string
 	}{
+		{
+			name:  "pinned modules and toolchain are put back",
+			goMod: `{"Go": "1.21.0", "Toolchain": "go1.27.0"}`,
+			pins:  []string{"toolchain", "example.com/direct", "example.com/absent"},
+			want: []string{
+				// The snapshot that tells the versions to hold.
+				"/repo: go mod edit -json",
+				"/repo: go list -mod=mod -m -json all",
+				"/repo: go mod edit -json",
+				"/repo: go get -u -t ./...",
+				"/repo: go get example.com/direct@v1.4.0 toolchain@go1.27.0",
+				"/repo: go mod tidy",
+			},
+		},
+		{
+			name:  "a pinned go line is put back",
+			goMod: `{"Go": "1.21.0"}`,
+			pins:  []string{"go"},
+			want: []string{
+				"/repo: go mod edit -json",
+				"/repo: go list -mod=mod -m -json all",
+				"/repo: go mod edit -json",
+				"/repo: go get -u -t ./...",
+				"/repo: go get go@1.21.0",
+				"/repo: go mod tidy",
+			},
+		},
 		{
 			name:  "without toolchain line",
 			goMod: `{"Go": "1.21"}`,
@@ -205,7 +233,7 @@ func TestUpdateCommands(t *testing.T) {
 			p := &Packager{Runner: runner}
 			instance := packager.Instance{Packager: "go", Dir: "."}
 
-			if err := p.UpdateCompatible(context.Background(), "/repo", instance); err != nil {
+			if err := p.UpdateCompatible(context.Background(), "/repo", instance, tt.pins); err != nil {
 				t.Fatal(err)
 			}
 			if err := p.PostUpdate(context.Background(), "/repo", instance); err != nil {

@@ -158,19 +158,53 @@ func (p *Packager) Snapshot(ctx context.Context, root string, instance packager.
 // release. That line names the Go used to work on the module and constrains
 // nobody who imports it, unlike the go line, which this leaves alone. A
 // module without toolchain line does not get one.
-func (p *Packager) UpdateCompatible(ctx context.Context, root string, instance packager.Instance) error {
+//
+// The go command cannot hold a module back during `go get -u`. Pins are
+// therefore put back afterwards with one `go get` naming each pinned module at
+// its previous version, which also takes back whatever needed a newer one.
+// Pinning "go" is how a raise of the go line is refused.
+func (p *Packager) UpdateCompatible(ctx context.Context, root string, instance packager.Instance, pins []string) error {
 	dir := dirOf(root, instance)
+	fail := func(err error) error { return fmt.Errorf("update %s: %w", instance.Scope(), err) }
+
+	var held []string
+	pinned := map[string]bool{}
+	if len(pins) > 0 {
+		before, err := p.Snapshot(ctx, root, instance)
+		if err != nil {
+			return err
+		}
+		versions := map[string]string{}
+		for _, d := range before {
+			versions[d.Name] = d.Version
+		}
+		for _, name := range pins {
+			// A pin on something the module does not depend on holds
+			// nothing.
+			if version, ok := versions[name]; ok {
+				pinned[name] = true
+				held = append(held, name+"@"+version)
+			}
+		}
+		sort.Strings(held)
+	}
+
 	file, err := p.readModFile(ctx, dir)
 	if err != nil {
-		return fmt.Errorf("update %s: %w", instance.Scope(), err)
+		return fail(err)
 	}
-	if file.Toolchain != "" {
+	if file.Toolchain != "" && !pinned["toolchain"] {
 		if _, err := p.Runner.Run(ctx, dir, "go", "get", "toolchain@latest"); err != nil {
-			return fmt.Errorf("update %s: %w", instance.Scope(), err)
+			return fail(err)
 		}
 	}
 	if _, err := p.Runner.Run(ctx, dir, "go", "get", "-u", "-t", "./..."); err != nil {
-		return fmt.Errorf("update %s: %w", instance.Scope(), err)
+		return fail(err)
+	}
+	if len(held) > 0 {
+		if _, err := p.Runner.Run(ctx, dir, "go", append([]string{"get"}, held...)...); err != nil {
+			return fail(err)
+		}
 	}
 	return nil
 }

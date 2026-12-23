@@ -136,7 +136,14 @@ the repository is enough (GH_TOKEN, for instance from "gh auth token").`,
 					return err
 				}
 			}
-			outcomes, runErr := rolling.Compatible(ctx, root, packagers(), env.Worktree, env.Sync)
+			plan, err := planFor(root)
+			if err != nil {
+				return err
+			}
+			if err := reportSkipped(out, plan); err != nil {
+				return err
+			}
+			outcomes, runErr := rolling.Compatible(ctx, root, plan.Targets, env.Worktree, env.Sync)
 			for _, outcome := range outcomes {
 				text := describe(outcome, dryRun)
 				// A dry run is the only place to read the message before it is
@@ -148,7 +155,7 @@ the repository is enough (GH_TOKEN, for instance from "gh auth token").`,
 					return err
 				}
 			}
-			if runErr == nil && len(outcomes) == 0 {
+			if runErr == nil && len(outcomes)+len(plan.Disabled)+len(plan.Unknown) == 0 {
 				if _, err := fmt.Fprintln(out, "no packager instance found"); err != nil {
 					return err
 				}

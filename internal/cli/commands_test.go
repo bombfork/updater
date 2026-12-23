@@ -28,7 +28,7 @@ func (s *stubPackager) Snapshot(_ context.Context, _ string, i packager.Instance
 	return packager.Snapshot{{Name: "a", Version: version}}, nil
 }
 
-func (s *stubPackager) UpdateCompatible(_ context.Context, _ string, i packager.Instance) error {
+func (s *stubPackager) UpdateCompatible(_ context.Context, _ string, i packager.Instance, _ []string) error {
 	if s.updateErr != nil {
 		return s.updateErr
 	}
@@ -82,7 +82,7 @@ func TestDetectCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "stub\t.\nstub/tools\ttools\n"; got != want {
+	if want := "stub\t.\tmanaged\nstub/tools\ttools\tmanaged\n"; got != want {
 		t.Errorf("output = %q, want %q", got, want)
 	}
 }
