@@ -37,6 +37,8 @@ func (*stubHost) Branch(context.Context, string) (*github.Branch, error) {
 	return nil, github.ErrNotFound
 }
 
+func (*stubHost) Branches(context.Context, string) ([]string, error) { return nil, nil }
+
 func (*stubHost) CommitsAhead(context.Context, string, string) ([]github.Commit, error) {
 	return nil, nil
 }

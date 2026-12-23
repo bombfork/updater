@@ -16,6 +16,7 @@ import (
 // need. *github.Repo implements it.
 type Host interface {
 	Branch(ctx context.Context, branch string) (*github.Branch, error)
+	Branches(ctx context.Context, prefix string) ([]string, error)
 	CommitsAhead(ctx context.Context, base, branch string) ([]github.Commit, error)
 	CreateTree(ctx context.Context, parentSHA string, files []github.FileChange) (string, error)
 	CreateCommit(ctx context.Context, parentSHA, treeSHA, message string) (string, error)
@@ -42,6 +43,9 @@ type Proposal struct {
 	// and its body opens the pull request description.
 	Message string
 	Files   []github.FileChange
+	// Notes is added to the pull request description, after what comes
+	// from the commit message.
+	Notes string
 }
 
 // Action is what happened to a rolling pull request.
@@ -61,6 +65,8 @@ const (
 	Closed Action = "closed"
 	// LeftAlone: the branch has commits updater did not make.
 	LeftAlone Action = "left alone"
+	// Failed: the update could not be applied, so nothing was proposed.
+	Failed Action = "failed"
 )
 
 // Outcome reports what Apply did, or would do in a dry run.
@@ -193,7 +199,7 @@ func (s *Sync) retire(ctx context.Context, outcome Outcome, branchExists bool, p
 // propose rebuilds the branch when it does not already hold the proposed
 // commit, and opens or refreshes the pull request.
 func (s *Sync) propose(ctx context.Context, outcome Outcome, p Proposal, branch *github.Branch, pr *github.PullRequest) (Outcome, error) {
-	title, body := pullRequestText(p.Message)
+	title, body := pullRequestText(p.Message, p.Notes)
 
 	if s.DryRun {
 		// Telling an unchanged branch from one to rebuild needs the new
@@ -244,11 +250,16 @@ func (s *Sync) propose(ctx context.Context, outcome Outcome, p Proposal, branch 
 
 // pullRequestText derives the title and description of a pull request from
 // the message of its commit.
-func pullRequestText(message string) (title, body string) {
+func pullRequestText(message, notes string) (title, body string) {
 	title, rest, _ := strings.Cut(message, "\n")
-	rest = strings.TrimSpace(rest)
-	if rest == "" {
+	var parts []string
+	for _, part := range []string{rest, notes} {
+		if part = strings.TrimSpace(part); part != "" {
+			parts = append(parts, part)
+		}
+	}
+	if len(parts) == 0 {
 		return title, strings.TrimPrefix(footer, "\n")
 	}
-	return title, rest + "\n" + footer
+	return title, strings.Join(parts, "\n\n") + "\n" + footer
 }

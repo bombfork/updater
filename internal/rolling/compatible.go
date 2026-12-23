@@ -24,6 +24,11 @@ type InstanceOutcome struct {
 	Changes  []packager.Change
 	// Message is the commit message proposed for Changes.
 	Message string
+	// Major is set for the outcome of a major update.
+	Major *packager.Major
+	// Failure says why the update could not be applied, when Action is
+	// Failed.
+	Failure string
 	Outcome
 }
 

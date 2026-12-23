@@ -13,6 +13,8 @@ type result struct {
 	Scope   string `json:"scope"`
 	Action  string `json:"action"`
 	Changes int    `json:"changes"`
+	// Major is the dependency and the major it moves to, for a major update.
+	Major string `json:"major,omitempty"`
 	// Number and URL are those of the pull request, when there is one.
 	Number int    `json:"number,omitempty"`
 	URL    string `json:"url,omitempty"`
@@ -27,13 +29,17 @@ func stepOutputs(outcomes []rolling.InstanceOutcome) (string, error) {
 	var opened, open []string
 	results := make([]result, 0, len(outcomes))
 	for _, o := range outcomes {
-		results = append(results, result{
+		r := result{
 			Scope:   o.Instance.Scope(),
 			Action:  string(o.Action),
 			Changes: len(o.Changes),
 			Number:  o.Number,
 			URL:     o.URL,
-		})
+		}
+		if o.Major != nil {
+			r.Major = o.Major.Dependency + "@" + o.Major.To
+		}
+		results = append(results, r)
 		if o.URL == "" || o.Action == rolling.Closed {
 			continue
 		}
