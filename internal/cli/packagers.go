@@ -7,11 +7,12 @@ import (
 
 	"github.com/bombfork/updater/internal/packager"
 	"github.com/bombfork/updater/internal/packager/golang"
+	"github.com/bombfork/updater/internal/packager/mise"
 )
 
 // packagers returns the packagers updater knows. Tests replace it.
 var packagers = func() []packager.Packager {
-	return []packager.Packager{golang.New()}
+	return []packager.Packager{golang.New(), mise.New()}
 }
 
 // repoRoot returns the absolute path given by the repo-root flag.

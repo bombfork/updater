@@ -3,6 +3,7 @@ module github.com/bombfork/updater
 go 1.27.3
 
 require (
+	github.com/BurntSushi/toml v1.6.0
 	github.com/bombfork/gh-token-go v0.6.14
 	github.com/google/go-github/v86 v86.0.0
 	github.com/spf13/cobra v1.10.2
