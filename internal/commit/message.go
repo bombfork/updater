@@ -38,6 +38,32 @@ func CompatibleMessage(instance packager.Instance, changes []packager.Change) st
 	return b.String()
 }
 
+// MajorMessage is the commit message for the update of one dependency to a
+// newer major. It carries no breaking change marker: the dependency breaks,
+// not what the repository ships.
+func MajorMessage(instance packager.Instance, major packager.Major, changes []packager.Change) string {
+	var direct, indirect []packager.Change
+	for _, c := range changes {
+		if c.Indirect {
+			indirect = append(indirect, c)
+		} else {
+			direct = append(direct, c)
+		}
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s(%s): bump %s to %s\n", Type, instance.Scope(), major.Dependency, major.To)
+	if len(direct) > 0 {
+		b.WriteString("\n")
+		writeChanges(&b, direct)
+	}
+	if len(indirect) > 0 {
+		b.WriteString("\nIndirect:\n\n")
+		writeChanges(&b, indirect)
+	}
+	return b.String()
+}
+
 func writeChanges(b *strings.Builder, changes []packager.Change) {
 	for _, c := range changes {
 		switch {

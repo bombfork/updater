@@ -116,6 +116,66 @@ func Instance(ctx context.Context, root string, target Target) (Result, error) {
 	return result, nil
 }
 
+// Majors lists the major updates to propose for a target: those its packager
+// finds, without the dependencies the configuration pins or refuses majors
+// for. A packager that cannot do major updates has none.
+func Majors(ctx context.Context, root string, target Target) ([]packager.Major, error) {
+	updater, ok := target.Packager.(packager.MajorUpdater)
+	if !ok {
+		return nil, nil
+	}
+	found, err := updater.Majors(ctx, root, target.Instance)
+	if err != nil {
+		return nil, err
+	}
+	refused := map[string]bool{}
+	for _, name := range target.Config.Pin {
+		refused[name] = true
+	}
+	for _, name := range target.Config.NoMajor {
+		refused[name] = true
+	}
+	var majors []packager.Major
+	for _, major := range found {
+		if !refused[major.Dependency] {
+			majors = append(majors, major)
+		}
+	}
+	return majors, nil
+}
+
+// Major moves one dependency of a target to its newest major, in the working
+// tree.
+func Major(ctx context.Context, root string, target Target, major packager.Major) (Result, error) {
+	p, instance := target.Packager, target.Instance
+	result := Result{Instance: instance}
+	updater, ok := p.(packager.MajorUpdater)
+	if !ok {
+		return result, fmt.Errorf("%s: the %s packager has no major updates", instance.Scope(), p.Name())
+	}
+
+	before, err := p.Snapshot(ctx, root, instance)
+	if err != nil {
+		return result, err
+	}
+	if err := updater.UpdateMajor(ctx, root, instance, major); err != nil {
+		return result, err
+	}
+	if err := postUpdate(ctx, root, target); err != nil {
+		return result, err
+	}
+	after, err := p.Snapshot(ctx, root, instance)
+	if err != nil {
+		return result, err
+	}
+
+	result.Changes = packager.Diff(before, after)
+	if len(result.Changes) > 0 {
+		result.Message = commit.MajorMessage(instance, major, result.Changes)
+	}
+	return result, nil
+}
+
 // postUpdate runs the command of the configuration when there is one, and
 // the packager's own otherwise.
 func postUpdate(ctx context.Context, root string, target Target) error {

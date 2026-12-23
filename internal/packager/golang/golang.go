@@ -78,8 +78,8 @@ func (*Packager) Detect(root string) ([]packager.Instance, error) {
 	return instances, nil
 }
 
-// module is the part of `go list -m -json` output that a snapshot needs.
-type module struct {
+// listedModule is the part of `go list -m -json` output that a snapshot needs.
+type listedModule struct {
 	Path     string
 	Version  string
 	Main     bool
@@ -135,7 +135,7 @@ func (p *Packager) Snapshot(ctx context.Context, root string, instance packager.
 	// The output is a stream of JSON objects, not an array.
 	decoder := json.NewDecoder(bytes.NewReader(out))
 	for {
-		var m module
+		var m listedModule
 		if err := decoder.Decode(&m); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {

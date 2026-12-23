@@ -211,21 +211,30 @@ func (*Packager) Snapshot(_ context.Context, root string, instance packager.Inst
 // tag of the same major, or, when it follows a moving tag such as v6, to the
 // commit that tag now points at.
 func (p *Packager) UpdateCompatible(ctx context.Context, root string, instance packager.Instance, pins []string) error {
+	pinned := map[string]bool{}
+	for _, name := range pins {
+		pinned[name] = true
+	}
+	return p.apply(ctx, root, instance,
+		func(current pin) bool { return !pinned[current.action] },
+		resolve)
+}
+
+// apply rewrites the pins of the repository that concerned selects. target
+// returns what a pin should become, given the tags of its repository, and
+// false to leave it alone. Tags are only asked for the pins selected.
+func (p *Packager) apply(ctx context.Context, root string, instance packager.Instance, concerned func(current pin) bool, target func(tags []Tag, current pin) (pin, bool)) error {
 	found, err := files(root)
 	if err != nil {
 		return fmt.Errorf("update %s: %w", instance.Scope(), err)
 	}
 	tags := map[string][]Tag{}
-	pinned := map[string]bool{}
-	for _, name := range pins {
-		pinned[name] = true
-	}
 
 	for file, lines := range found {
 		changed := false
 		for i, line := range lines {
 			current, m, ok := parsePin(line)
-			if !ok || pinned[current.action] {
+			if !ok || !concerned(current) {
 				continue
 			}
 			if _, known := tags[current.repo]; !known {
@@ -235,14 +244,14 @@ func (p *Packager) UpdateCompatible(ctx context.Context, root string, instance p
 				}
 				tags[current.repo] = list
 			}
-			target, ok := resolve(tags[current.repo], current)
-			if !ok || target == current {
+			next, ok := target(tags[current.repo], current)
+			if !ok || next == current {
 				continue
 			}
 
-			lines[i] = rewrite(m, target)
-			if target.tag != current.tag {
-				followVersionInput(lines, i, current.tag, target.tag)
+			lines[i] = rewrite(m, next)
+			if next.tag != current.tag {
+				followVersionInput(lines, i, current.tag, next.tag)
 			}
 			changed = true
 		}
