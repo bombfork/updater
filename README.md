@@ -105,12 +105,18 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '0 0 * * 6'
+  # Optional, see "Keeping pull requests mergeable" below.
+  push:
+    branches: ["main"]
 
 permissions:
   contents: read
 
 jobs:
   update:
+    if: >-
+      ${{ github.event_name != 'push' ||
+          contains(toJSON(github.event.commits.*.message), '"deps(') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -131,6 +137,12 @@ jobs:
 ```
 
 The workflow token needs no write permission: updater authenticates as the GitHub App.
+
+### Keeping pull requests mergeable
+
+When the default branch requires pull requests to be up to date, merging one updater pull request leaves the others behind. Do not update them by hand: a commit from someone else on the branch, such as the merge commit of "Update branch", makes updater leave the pull request alone. Run updater instead, it rebuilds them.
+
+The `push` trigger of the example does that by itself. A push trigger cannot filter on commit messages, so the job has a condition: it runs when one of the pushed commits starts with `deps(`, and is skipped on every other push. With squash merging, the commit on the default branch takes the title of the pull request, which starts with `deps(` as well.
 
 | Input | Default | |
 |---|---|---|
