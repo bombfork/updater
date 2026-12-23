@@ -25,15 +25,19 @@ main() {
     exit 0
   fi
 
+  # Checkouts are forced: the tree was clean when the script started, so a
+  # change found later was made by a step below. `mise install` rewrites
+  # mise.lock when the tools installed differ from the ones it locks.
+
   # Not local: the exit trap runs after this function has returned.
   start=$(git symbolic-ref --quiet --short HEAD || git rev-parse HEAD)
-  trap 'git checkout --quiet "$start"' EXIT
+  trap 'git checkout --quiet --force "$start"' EXIT
 
   local commit subject
   for commit in $commits; do
     subject=$(git log -1 --format='%h %s' "$commit")
     echo "==> $subject"
-    git checkout --quiet --detach "$commit"
+    git checkout --quiet --force --detach "$commit"
     # A commit may change the pinned tools.
     mise install --quiet
     if ! mise run ci; then
