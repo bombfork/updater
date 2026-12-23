@@ -5,7 +5,7 @@ import (
 )
 
 // Version is set at build time via -ldflags "-X github.com/bombfork/updater/internal/cli.Version=...".
-var Version = "0.8.1"
+var Version = "0.8.2"
 
 // RepoRootFlag is the name of the persistent flag that points at the
 // repository root the updater operates on. Subcommands read it via
