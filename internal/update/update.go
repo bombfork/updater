@@ -204,7 +204,7 @@ func checkPins(instance packager.Instance, pins []string, changes []packager.Cha
 		}
 	}
 	if len(moved) > 0 {
-		return fmt.Errorf("%s: the update changed pinned dependencies: %s", instance.Scope(), strings.Join(moved, ", "))
+		return fmt.Errorf("%s: the update changed pinned dependencies: %s (something that is not pinned requires their new version: pin it too, or drop the pin)", instance.Scope(), strings.Join(moved, ", "))
 	}
 	return nil
 }
