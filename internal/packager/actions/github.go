@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	gh "github.com/google/go-github/v86/github"
+	gh "github.com/google/go-github/v94/github"
 )
 
 // maxTagPages bounds how far back the tags of a repository are read. Tags
@@ -16,11 +16,21 @@ const maxTagPages = 10
 // tags of public repositories can be read without one, within a much lower
 // rate limit.
 func New(token string) *Packager {
-	client := gh.NewClient(nil)
+	var options []gh.ClientOptionsFunc
 	if token != "" {
-		client = client.WithAuthToken(token)
+		options = append(options, gh.WithAuthToken(token))
 	}
+	// Created on first use: a packager that is never asked for tags must not
+	// fail for a client it does not need.
+	var client *gh.Client
 	return &Packager{Tags: func(ctx context.Context, repo string) ([]Tag, error) {
+		if client == nil {
+			created, err := gh.NewClient(options...)
+			if err != nil {
+				return nil, fmt.Errorf("create the GitHub client: %w", err)
+			}
+			client = created
+		}
 		owner, name, found := strings.Cut(repo, "/")
 		if !found {
 			return nil, fmt.Errorf("expected owner/name, got %q", repo)
