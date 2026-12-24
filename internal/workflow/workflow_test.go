@@ -116,6 +116,85 @@ func TestRenderSetupWithInputs(t *testing.T) {
 	}
 }
 
+func TestRenderWithNotifier(t *testing.T) {
+	o := options()
+	o.Notifier = &Notifier{
+		Reference:            actions.Reference{Action: "bombfork/notifier", SHA: "eeee", Tag: "v0.1.0"},
+		DiscordWebhookSecret: "DISCORD_WEBHOOK",
+	}
+
+	got, err := Render(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSteps := `    steps:
+      - uses: actions/checkout@aaaa # v6
+      # Install here the packagers updater drives in this repository.
+      # notifier announces what updater did. Its settings are checked before
+      # updater runs: a secret that is not set stops the run here, instead of
+      # leaving it unable to say that it failed.
+      - name: Check the announcement settings
+        id: announcement
+        uses: bombfork/notifier@eeee # v0.1.0
+        with:
+          version: v0.1.0
+          channels: discord
+          discord-webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+          validate-only: true
+      - uses: bombfork/updater@bbbb # v0.5.0
+        id: updater
+        with:
+          version: v0.5.0
+          app-id: ${{ vars.MAINTENANCE_APP_ID }}
+          app-installation-id: ${{ vars.MAINTENANCE_APP_INST_ID }}
+          app-private-key: ${{ secrets.MAINTENANCE_APP_PEM }}
+          dry-run: ${{ inputs.dry_run || false }}
+      # steps.updater.outputs.opened holds the pull requests opened by this
+      # run, one URL per line, and is empty when there is none.
+      - name: Announce the pull requests opened
+        if: ${{ steps.updater.outputs.opened != '' }}
+        # The pull requests are open: an announcement that did not get
+        # through does not make the run a failure.
+        continue-on-error: true
+        uses: bombfork/notifier@eeee # v0.1.0
+        with:
+          version: v0.1.0
+          channels: discord
+          discord-webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+          status: info
+          title: Dependency updates for ${{ github.repository }}
+          message: ${{ steps.updater.outputs.opened }}
+      # Not when the settings themselves were refused: this step would be
+      # refused the same way.
+      - name: Announce a failure
+        if: ${{ failure() && steps.announcement.outcome != 'failure' }}
+        uses: bombfork/notifier@eeee # v0.1.0
+        with:
+          version: v0.1.0
+          channels: discord
+          discord-webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+          status: failure
+          title: updater failed in ${{ github.repository }}
+          url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+`
+	if !strings.HasSuffix(string(got), wantSteps) {
+		t.Errorf("Render() =\n%s\nwant it to end with\n%s", got, wantSteps)
+	}
+	if !strings.Contains(string(got), "# Change the schedule, or what the last steps announce.\n") {
+		t.Errorf("the header still asks to add the announcements:\n%s", got)
+	}
+}
+
+func TestRenderWithoutNotifier(t *testing.T) {
+	got, err := Render(options())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(got), "notifier") {
+		t.Errorf("Render() announces without being asked to:\n%s", got)
+	}
+}
+
 func TestRenderWithoutSetup(t *testing.T) {
 	got, err := Render(options())
 	if err != nil {

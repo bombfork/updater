@@ -30,6 +30,17 @@ type Options struct {
 	// Setup installs the packagers updater drives. It is nil when the
 	// repository shows no sign of what to install.
 	Setup *Setup
+	// Notifier announces what updater did. It is nil when the workflow
+	// leaves the announcements to whoever edits it.
+	Notifier *Notifier
+}
+
+// Notifier are the steps that announce a run with bombfork/notifier.
+type Notifier struct {
+	actions.Reference
+	// DiscordWebhookSecret names the secret that holds the URL of the
+	// Discord webhook to announce to.
+	DiscordWebhookSecret string
 }
 
 // Setup is the step that installs the packagers.
@@ -46,7 +57,11 @@ type Setup struct {
 var workflowTemplate = template.Must(template.New("workflow").Delims("[[", "]]").Parse(`name: updater
 
 # Written by "updater generate" as a starting point: this file is yours.
+[[- if .Notifier ]]
+# Change the schedule, or what the last steps announce.
+[[- else ]]
 # Change the schedule, add steps after the action to announce what it did.
+[[- end ]]
 # updater keeps the actions pinned here up to date, its own included.
 
 on:
@@ -98,6 +113,19 @@ jobs:
 [[- else ]]
       # Install here the packagers updater drives in this repository.
 [[- end ]]
+[[- with .Notifier ]]
+      # notifier announces what updater did. Its settings are checked before
+      # updater runs: a secret that is not set stops the run here, instead of
+      # leaving it unable to say that it failed.
+      - name: Check the announcement settings
+        id: announcement
+        uses: [[ .Action ]]@[[ .SHA ]] # [[ .Tag ]]
+        with:
+          version: [[ .Tag ]]
+          channels: discord
+          discord-webhook-url: ${{ secrets.[[ .DiscordWebhookSecret ]] }}
+          validate-only: true
+[[- end ]]
       - uses: [[ .Updater.Action ]]@[[ .Updater.SHA ]] # [[ .Updater.Tag ]]
         id: updater
         with:
@@ -106,8 +134,38 @@ jobs:
           app-installation-id: ${{ vars.[[ .AppInstallationIDVar ]] }}
           app-private-key: ${{ secrets.[[ .AppPrivateKeySecret ]] }}
           dry-run: ${{ inputs.dry_run || false }}
+[[- with .Notifier ]]
       # steps.updater.outputs.opened holds the pull requests opened by this
       # run, one URL per line, and is empty when there is none.
+      - name: Announce the pull requests opened
+        if: ${{ steps.updater.outputs.opened != '' }}
+        # The pull requests are open: an announcement that did not get
+        # through does not make the run a failure.
+        continue-on-error: true
+        uses: [[ .Action ]]@[[ .SHA ]] # [[ .Tag ]]
+        with:
+          version: [[ .Tag ]]
+          channels: discord
+          discord-webhook-url: ${{ secrets.[[ .DiscordWebhookSecret ]] }}
+          status: info
+          title: Dependency updates for ${{ github.repository }}
+          message: ${{ steps.updater.outputs.opened }}
+      # Not when the settings themselves were refused: this step would be
+      # refused the same way.
+      - name: Announce a failure
+        if: ${{ failure() && steps.announcement.outcome != 'failure' }}
+        uses: [[ .Action ]]@[[ .SHA ]] # [[ .Tag ]]
+        with:
+          version: [[ .Tag ]]
+          channels: discord
+          discord-webhook-url: ${{ secrets.[[ .DiscordWebhookSecret ]] }}
+          status: failure
+          title: updater failed in ${{ github.repository }}
+          url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+[[- else ]]
+      # steps.updater.outputs.opened holds the pull requests opened by this
+      # run, one URL per line, and is empty when there is none.
+[[- end ]]
 `))
 
 // Render returns the content of the workflow.

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	"github.com/spf13/cobra"
 
@@ -23,12 +24,20 @@ var actionTags = func(ctx context.Context, repo string) ([]actions.Tag, error) {
 // updaterAction is the repository of the action the workflow runs.
 const updaterAction = "bombfork/updater"
 
+// notifierAction is the repository of the action that announces a run.
+const notifierAction = "bombfork/notifier"
+
+// secretName is what GitHub accepts as the name of a secret. The name is
+// written into the workflow, inside an expression.
+var secretName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 // miseConfigs are the places a repository keeps its mise configuration.
 var miseConfigs = []string{"mise.toml", ".mise.toml", ".config/mise.toml", "mise/config.toml"}
 
 func newGenerateCommand() *cobra.Command {
 	var options workflow.Options
 	var force bool
+	var discordWebhookSecret string
 	cmd := &cobra.Command{
 		Use:   "generate",
 		Short: "Write the workflow that runs updater in the repository",
@@ -48,12 +57,20 @@ like those of any other workflow. An existing file is only replaced with
 --force.
 
 The GitHub App credentials are read from two variables and a secret of the
-repository or of its organization, whose names can be set with flags.`,
+repository or of its organization, whose names can be set with flags.
+
+With --discord-webhook-secret, the workflow also announces on Discord the
+pull requests a run opened and the failure of a run, with the latest release
+of bombfork/notifier. The secret named holds the URL of the Discord webhook.
+It is checked before updater runs: when it is not set the run stops there.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			root, err := repoRoot(cmd)
 			if err != nil {
 				return err
+			}
+			if discordWebhookSecret != "" && !secretName.MatchString(discordWebhookSecret) {
+				return fmt.Errorf("--discord-webhook-secret takes the name of a secret, such as DISCORD_WEBHOOK, not %q", discordWebhookSecret)
 			}
 			path := filepath.Join(root, filepath.FromSlash(workflow.Path))
 			if _, err := os.Stat(path); err == nil && !force {
@@ -71,6 +88,13 @@ repository or of its organization, whose names can be set with flags.`,
 			}
 			if options.Setup, err = setupFor(ctx, root); err != nil {
 				return err
+			}
+			if discordWebhookSecret != "" {
+				ref, err := latestRelease(ctx, notifierAction)
+				if err != nil {
+					return err
+				}
+				options.Notifier = &workflow.Notifier{Reference: ref, DiscordWebhookSecret: discordWebhookSecret}
 			}
 
 			content, err := workflow.Render(options)
@@ -91,6 +115,13 @@ repository or of its organization, whose names can be set with flags.`,
 					"  variable %s\n  variable %s\n  secret   %s\n",
 				workflow.Path, options.Updater.Tag,
 				options.AppIDVar, options.AppInstallationIDVar, options.AppPrivateKeySecret)
+			if err != nil || options.Notifier == nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(),
+				"it announces on Discord with notifier %s, and expects the webhook URL in:\n"+
+					"  secret   %s\n",
+				options.Notifier.Tag, options.Notifier.DiscordWebhookSecret)
 			return err
 		},
 	}
@@ -101,7 +132,16 @@ repository or of its organization, whose names can be set with flags.`,
 	flags.StringVar(&options.AppIDVar, "app-id-var", "UPDATER_APP_ID", "Variable holding the GitHub App ID")
 	flags.StringVar(&options.AppInstallationIDVar, "app-installation-id-var", "UPDATER_APP_INSTALLATION_ID", "Variable holding the GitHub App installation ID")
 	flags.StringVar(&options.AppPrivateKeySecret, "app-private-key-secret", "UPDATER_APP_PRIVATE_KEY", "Secret holding the GitHub App private key")
+	flags.StringVar(&discordWebhookSecret, "discord-webhook-secret", "", "Secret holding the URL of a Discord webhook: announce there the pull requests opened and the failures")
 	return cmd
+}
+
+func latestRelease(ctx context.Context, repo string) (actions.Reference, error) {
+	tags, err := actionTags(ctx, repo)
+	if err != nil {
+		return actions.Reference{}, fmt.Errorf("tags of %s: %w", repo, err)
+	}
+	return actions.LatestRelease(repo, tags)
 }
 
 func latestMajor(ctx context.Context, repo string) (actions.Reference, error) {

@@ -17,10 +17,11 @@ import (
 func withActionTags(t *testing.T) {
 	t.Helper()
 	table := map[string][]actions.Tag{
-		"actions/checkout": {{Name: "v6", SHA: "c6"}, {Name: "v6.0.1", SHA: "c6"}, {Name: "v5", SHA: "c5"}},
-		"actions/setup-go": {{Name: "v6", SHA: "g6"}},
-		"jdx/mise-action":  {{Name: "v5", SHA: "m5"}, {Name: "v5.6.2", SHA: "m5"}},
-		"bombfork/updater": {{Name: "v9.9.9", SHA: "u999"}, {Name: "v" + Version, SHA: "ucur"}},
+		"actions/checkout":  {{Name: "v6", SHA: "c6"}, {Name: "v6.0.1", SHA: "c6"}, {Name: "v5", SHA: "c5"}},
+		"actions/setup-go":  {{Name: "v6", SHA: "g6"}},
+		"jdx/mise-action":   {{Name: "v5", SHA: "m5"}, {Name: "v5.6.2", SHA: "m5"}},
+		"bombfork/updater":  {{Name: "v9.9.9", SHA: "u999"}, {Name: "v" + Version, SHA: "ucur"}},
+		"bombfork/notifier": {{Name: "v0.1.0", SHA: "n010"}, {Name: "v0.2.0", SHA: "n020"}, {Name: "v0", SHA: "n020"}},
 	}
 	previous := actionTags
 	actionTags = func(_ context.Context, repo string) ([]actions.Tag, error) {
@@ -80,6 +81,69 @@ func TestGenerateCommandWithMise(t *testing.T) {
 	}
 	if strings.Contains(got, "setup-go") {
 		t.Errorf("workflow sets up Go next to mise:\n%s", got)
+	}
+}
+
+func TestGenerateCommandWithDiscord(t *testing.T) {
+	withActionTags(t)
+	withPackagers(t, &stubPackager{})
+	root := t.TempDir()
+
+	out := runIn(t, root, "generate", "--discord-webhook-secret", "DISCORD_TECH_WEBHOOK")
+
+	wantOut := "it announces on Discord with notifier v0.2.0, and expects the webhook URL in:\n" +
+		"  secret   DISCORD_TECH_WEBHOOK\n"
+	if !strings.HasSuffix(out, wantOut) {
+		t.Errorf("output =\n%s\nwant it to end with\n%s", out, wantOut)
+	}
+
+	got := readWorkflow(t, root)
+	// The latest full release: the workflow gives its tag as the version.
+	if n := strings.Count(got, "        uses: bombfork/notifier@n020 # v0.2.0\n        with:\n          version: v0.2.0\n"); n != 3 {
+		t.Errorf("notifier v0.2.0 is used %d times, want 3:\n%s", n, got)
+	}
+	if n := strings.Count(got, "          discord-webhook-url: ${{ secrets.DISCORD_TECH_WEBHOOK }}\n"); n != 3 {
+		t.Errorf("the secret is passed %d times, want 3:\n%s", n, got)
+	}
+}
+
+func TestGenerateCommandWithoutDiscord(t *testing.T) {
+	withActionTags(t)
+	withPackagers(t, &stubPackager{})
+	root := t.TempDir()
+
+	out := runIn(t, root, "generate")
+
+	if got := readWorkflow(t, root); strings.Contains(got, "notifier") {
+		t.Errorf("workflow announces without --discord-webhook-secret:\n%s", got)
+	}
+	if strings.Contains(out, "Discord") {
+		t.Errorf("output mentions Discord:\n%s", out)
+	}
+}
+
+func TestGenerateCommandRefusesWhatIsNotASecretName(t *testing.T) {
+	withActionTags(t)
+	withPackagers(t, &stubPackager{})
+
+	for _, value := range []string{
+		"https://discord.com/api/webhooks/1/token",
+		"${{ secrets.DISCORD }}",
+		"DISCORD WEBHOOK",
+		"1DISCORD",
+	} {
+		root := t.TempDir()
+		cmd := NewRootCommand()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs([]string{"generate", "--repo-root", root, "--discord-webhook-secret", value})
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "takes the name of a secret") {
+			t.Errorf("%q: err = %v, want it to ask for the name of a secret", value, err)
+		}
+		if _, err := os.Stat(filepath.Join(root, ".github")); err == nil {
+			t.Errorf("%q: a workflow was written", value)
+		}
 	}
 }
 
