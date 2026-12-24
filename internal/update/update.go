@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/bombfork/updater/internal/commit"
 	"github.com/bombfork/updater/internal/config"
@@ -50,11 +51,31 @@ func NewPlan(root string, packagers []packager.Packager, cfg *config.Config) (Pl
 			case config.Unknown:
 				plan.Unknown = append(plan.Unknown, instance)
 			default:
-				plan.Targets = append(plan.Targets, Target{Packager: p, Instance: instance, Config: settings})
+				gated, err := withMinimumAge(p, instance, settings)
+				if err != nil {
+					return plan, err
+				}
+				plan.Targets = append(plan.Targets, Target{Packager: gated, Instance: instance, Config: settings})
 			}
 		}
 	}
 	return plan, nil
+}
+
+// withMinimumAge returns the packager to use for an instance: p itself, or p
+// holding young versions back when the configuration sets a minimum age. A
+// packager that cannot do that is an error: the setting must not look
+// applied when it is not.
+func withMinimumAge(p packager.Packager, instance packager.Instance, settings config.Instance) (packager.Packager, error) {
+	age := time.Duration(settings.MinimumAge)
+	if age <= 0 {
+		return p, nil
+	}
+	gate, ok := p.(packager.AgeGate)
+	if !ok {
+		return nil, fmt.Errorf("%s: %s: minimum_age is set, and the %s packager cannot tell the age of a version", config.Path, instance.Scope(), p.Name())
+	}
+	return gate.WithMinimumAge(age, settings.NoMinimumAge), nil
 }
 
 // Result is the outcome of updating one instance.

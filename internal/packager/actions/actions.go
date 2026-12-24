@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bombfork/updater/internal/packager"
 )
@@ -31,6 +32,23 @@ type Tag struct {
 type Packager struct {
 	// Tags lists the tags of a GitHub repository given as "owner/name".
 	Tags func(ctx context.Context, repo string) ([]Tag, error)
+	// Releases returns when the recent releases of a repository were
+	// published, by tag. It is only asked when a minimum age is set.
+	Releases func(ctx context.Context, repo string) (map[string]time.Time, error)
+	// CommitDate returns the date of a commit of a repository. It is only
+	// asked for tags without release, when a minimum age is set.
+	CommitDate func(ctx context.Context, repo, sha string) (time.Time, error)
+	// Now replaces the clock in tests.
+	Now func() time.Time
+
+	// minimumAge is how long ago a tag must have been released to be
+	// moved to, and exempt the patterns of the actions it does not apply
+	// to. See WithMinimumAge.
+	minimumAge time.Duration
+	exempt     []string
+	// dates and commits remember what Releases and CommitDate answered.
+	dates   map[string]map[string]time.Time
+	commits map[string]time.Time
 }
 
 // Name implements packager.Packager.
@@ -246,7 +264,11 @@ func (p *Packager) apply(ctx context.Context, root string, instance packager.Ins
 				}
 				tags[current.repo] = list
 			}
-			next, ok := target(tags[current.repo], current)
+			usable, err := p.settled(ctx, tags[current.repo], current)
+			if err != nil {
+				return fmt.Errorf("update %s: %w", instance.Scope(), err)
+			}
+			next, ok := target(usable, current)
 			if !ok || next == current {
 				continue
 			}

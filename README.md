@@ -88,7 +88,10 @@ instances:
     disabled: true       # left alone
   mise:
     post_update: mise run generate   # replaces what the packager runs after an update
-  actions: {}
+  actions:
+    minimum_age: 1d      # only move to versions released at least a day ago
+    no_minimum_age:      # except for these, updated as soon as they are out
+      - bombfork/*
 ```
 
 - `updater init` writes the file from what it finds, or adds the instances an existing file does not list.
@@ -96,9 +99,24 @@ instances:
 - A pinned dependency is frozen. For Go, the other modules then move to the newest versions compatible with the pins. An update that would still move a pinned dependency is refused, with its name: something else requires its new version, and has to be pinned too. Crates released together (`serde`, `serde_core`, `serde_derive`) are the usual case. Nothing lists what a pin held back, so pins can hide available updates: use them for a reason, not by default.
 - No pin is needed to keep the `go` line of `go.mod` low: it only rises when an updated dependency requires it, to what that dependency requires, and the pull request says so.
 - `no_major: [name, ...]` stops major pull requests for those dependencies; compatible updates still apply.
+- `minimum_age` holds back versions released too recently, see below. `no_minimum_age` lists what is not held back.
 - Unknown keys are errors.
 
 `updater detect` shows how each instance is treated: `managed`, `disabled` or `not in the configuration`.
+
+### Minimum age
+
+A release that turns out to be broken, or malicious, is usually noticed and withdrawn within hours or days. `minimum_age` makes updater wait: a version is only moved to once it has been out for that long, written in days (`1d`) or hours (`36h`).
+
+- A newer version that is too young is passed over for the newest one that is old enough. Nothing is lost: it is taken by a later run.
+- A moving tag such as `v6` that was just moved is followed up to the last version of its line that is old enough.
+- A major is proposed once it has a version old enough.
+- What is already in the workflows is never taken back, however young.
+- `no_minimum_age` lists the dependencies to update without delay: a name, or a pattern such as `owner/*`. It is the place for your own actions, and for a fix you need now: add the action, run updater, remove it.
+
+The age of a version is the publication date of its GitHub release, and the date of its commit when it has no release. Both come from the repository of the action.
+
+The setting is meant for every packager, and only the GitHub Actions one applies it so far. Until the others do, setting `minimum_age` on one of their instances is an error, so that the delay never looks applied when it is not.
 
 ### Branch names
 

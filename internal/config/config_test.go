@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadWithoutFile(t *testing.T) {
@@ -30,6 +31,13 @@ func TestLoad(t *testing.T) {
   go/tools:
     disabled: true
   mise: {}
+  actions:
+    minimum_age: 1d
+    no_minimum_age:
+      - bombfork/*
+      - actions/checkout
+  actions/other:
+    minimum_age: 36h
 `
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
@@ -47,6 +55,11 @@ func TestLoad(t *testing.T) {
 		},
 		"go/tools": {Disabled: true},
 		"mise":     {},
+		"actions": {
+			MinimumAge:   Age(24 * time.Hour),
+			NoMinimumAge: []string{"bombfork/*", "actions/checkout"},
+		},
+		"actions/other": {MinimumAge: Age(36 * time.Hour)},
 	}}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("Load() = %+v, want %+v", cfg, want)
@@ -56,6 +69,12 @@ func TestLoad(t *testing.T) {
 func TestParseRejects(t *testing.T) {
 	for name, content := range map[string]string{
 		"unknown top level key": "packagers: {}\n",
+		"age without unit":      "instances:\n  actions:\n    minimum_age: 1\n",
+		"age in words":          "instances:\n  actions:\n    minimum_age: 1 day\n",
+		"age in minutes":        "instances:\n  actions:\n    minimum_age: 90m\n",
+		"negative age":          "instances:\n  actions:\n    minimum_age: -1d\n",
+		"age as a list":         "instances:\n  actions:\n    minimum_age: [1d]\n",
+		"malformed pattern":     "instances:\n  actions:\n    no_minimum_age: [\"bombfork/[\"]\n",
 		"unknown instance key":  "instances:\n  go:\n    disable: true\n",
 		"scope with a space":    "instances:\n  \"go tools\": {}\n",
 		"scope ending with /":   "instances:\n  go/: {}\n",

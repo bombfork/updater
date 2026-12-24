@@ -8,9 +8,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -36,6 +40,35 @@ type Instance struct {
 	// PostUpdate replaces the command the packager runs after an update. It
 	// is run by a shell in the directory of the instance.
 	PostUpdate string `yaml:"post_update,omitempty"`
+	// MinimumAge is how long a version must have been released before
+	// updater moves to it. Zero means no delay.
+	MinimumAge Age `yaml:"minimum_age,omitempty"`
+	// NoMinimumAge lists the dependencies MinimumAge does not apply to, as
+	// patterns in the syntax of path.Match.
+	NoMinimumAge []string `yaml:"no_minimum_age,omitempty"`
+}
+
+// Age is a duration written as a number of days or hours: "1d", "36h".
+type Age time.Duration
+
+var ageRe = regexp.MustCompile(`^([0-9]+)([dh])$`)
+
+// UnmarshalYAML implements yaml.Unmarshaler.
+func (a *Age) UnmarshalYAML(node *yaml.Node) error {
+	m := ageRe.FindStringSubmatch(node.Value)
+	if node.Kind != yaml.ScalarNode || m == nil {
+		return fmt.Errorf("line %d: %q is not an age such as \"1d\" or \"36h\"", node.Line, node.Value)
+	}
+	count, err := strconv.Atoi(m[1])
+	if err != nil {
+		return fmt.Errorf("line %d: %q is not an age: %w", node.Line, node.Value, err)
+	}
+	unit := time.Hour
+	if m[2] == "d" {
+		unit = 24 * time.Hour
+	}
+	*a = Age(time.Duration(count) * unit)
+	return nil
 }
 
 // Read returns the content of the configuration file of the repository at
@@ -68,9 +101,14 @@ func Parse(content []byte) (*Config, error) {
 	if err := decoder.Decode(&cfg); err != nil {
 		return nil, fmt.Errorf("%s: %w", Path, err)
 	}
-	for scope := range cfg.Instances {
+	for scope, instance := range cfg.Instances {
 		if scope == "" || strings.ContainsAny(scope, " \t") || strings.HasPrefix(scope, "/") || strings.HasSuffix(scope, "/") {
 			return nil, fmt.Errorf("%s: %q is not an instance scope such as \"go\" or \"go/tools\"", Path, scope)
+		}
+		for _, pattern := range instance.NoMinimumAge {
+			if _, err := path.Match(pattern, ""); err != nil {
+				return nil, fmt.Errorf("%s: %s: no_minimum_age: %q is not a valid pattern", Path, scope, pattern)
+			}
 		}
 	}
 	return &cfg, nil
@@ -116,6 +154,12 @@ const header = `# Configuration of updater: https://github.com/bombfork/updater
 #   pin: [name, ...]        dependencies that are never updated
 #   no_major: [name, ...]   dependencies for which no major update is proposed
 #   post_update: command    replaces what the packager runs after an update
+#   minimum_age: 1d         only move to versions released at least that long
+#                           ago, in days (d) or hours (h); for now on actions
+#                           instances only
+#   no_minimum_age: [pattern, ...]
+#                           dependencies updated without that delay: a name,
+#                           or a pattern such as owner/*
 `
 
 // Generate returns a configuration file that manages the given instances.

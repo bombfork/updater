@@ -6,6 +6,7 @@ import (
 	"context"
 	"path"
 	"sort"
+	"time"
 )
 
 // Instance is one place where a packager manages dependencies: a Go module, a
@@ -70,6 +71,25 @@ type Packager interface {
 	// PostUpdate runs what the packager needs after an update for the
 	// instance to be consistent again.
 	PostUpdate(ctx context.Context, root string, instance Instance) error
+}
+
+// AgeGate is implemented by packagers that can hold back the versions
+// released too recently. It is meant for every packager; one that does not
+// implement it yet refuses the setting.
+//
+// What it asks of a packager is the same for all of them:
+//   - work as if nothing had been released in the last age: a version too
+//     young is passed over for the newest one old enough, in compatible
+//     updates and in major ones, and a major is listed once it has a version
+//     old enough;
+//   - never take a dependency back to an older version;
+//   - fail when the age of a version it could move to cannot be told.
+type AgeGate interface {
+	// WithMinimumAge returns the packager set to move only to versions
+	// released at least age ago. The dependencies whose name, as reported
+	// in snapshots, matches one of the exempt patterns are not held back.
+	// Patterns are in the syntax of path.Match.
+	WithMinimumAge(age time.Duration, exempt []string) Packager
 }
 
 // Diff lists what changed between two snapshots of the same instance:

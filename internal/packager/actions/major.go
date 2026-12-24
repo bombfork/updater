@@ -36,6 +36,7 @@ func (p *Packager) Majors(ctx context.Context, root string, instance packager.In
 	// oldest[action] is the oldest major the action is pinned to.
 	oldest := map[string]string{}
 	repos := map[string]string{}
+	pins := map[string]pin{}
 	for _, lines := range found {
 		for _, line := range lines {
 			current, _, ok := parsePin(line)
@@ -47,6 +48,7 @@ func (p *Packager) Majors(ctx context.Context, root string, instance packager.In
 				oldest[current.action] = major
 			}
 			repos[current.action] = current.repo
+			pins[current.action] = pin{action: current.action, repo: current.repo}
 		}
 	}
 
@@ -61,7 +63,14 @@ func (p *Packager) Majors(ctx context.Context, root string, instance packager.In
 			}
 			tags[repo] = list
 		}
-		if to := newestMajor(tags[repo]); to != "" && semver.Compare(to, from) > 0 {
+		// A major is proposed once it has something old enough to move to.
+		reference := pins[action]
+		reference.tag = from
+		usable, err := p.settled(ctx, tags[repo], reference)
+		if err != nil {
+			return nil, fmt.Errorf("majors of %s: %w", instance.Scope(), err)
+		}
+		if to := newestMajor(usable); to != "" && semver.Compare(to, from) > 0 {
 			majors = append(majors, packager.Major{Dependency: action, From: from, To: to})
 		}
 	}

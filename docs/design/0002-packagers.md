@@ -203,6 +203,29 @@ the line may already have, which is also where updater reads it back.
 Pinning is not optional and has no setting: an action that has to stay
 referenced by tag is listed under `pin`, which keeps updater away from it.
 
+With a minimum age (see "Minimum age" below), the packager works from the
+tags as they were before the releases too recent to be trusted:
+
+- a version too young is left out, and the newest one old enough is chosen;
+- a moving tag that was moved too recently counts as pointing at the newest
+  version of its line that is old enough, which is where it was before. A
+  pin on `v6` then stays `# v6`, in compatible and in major updates;
+- a pin is never taken back: when the version it is on is newer than what is
+  old enough, it stays.
+
+The age of a tag is the publication date of the GitHub release of a tag
+that points at the same commit, the latest when there are several: a moving
+tag has no release, and shares its commit with the version it was moved
+for. Without release, it is the date of the commit, a weaker source: the
+author of a commit writes its date, and a commit can be tagged long after
+it was made. Releases are read once per repository, the hundred newest, and
+only the tags a pin could move to are looked at.
+
+Neither date is proof. Someone who controls the repository of an action can
+publish a release in the past or tag an old-looking commit. Against that,
+the protection is the pin on a commit; the minimum age covers the release
+that is withdrawn or fixed shortly after it is out.
+
 One case breaks: an action that reads its own version from the reference,
 to download the matching release. Pinned to a commit it no longer knows
 which one. bombfork/updater and bombfork/releaser are such actions and take
@@ -299,6 +322,42 @@ otherwise make an unreleased `v6` look like a major to move to.
 updater goes straight to the newest major. One pull request per major in
 between would mean many pull requests for a dependency that is far behind,
 none of which is the one to merge.
+
+## Minimum age
+
+A minimum age (see 0005) is a setting of every packager, applied through one
+optional capability of the model: a packager is given the age and the
+patterns of the dependencies it does not apply to, and returns itself set up
+that way. Detection, snapshots, updates and majors are then asked as usual,
+so nothing else in updater knows about ages.
+
+What it means does not depend on the packager:
+
+- the packager works as if nothing had been released in the last
+  `minimum_age`. A version too young is passed over for the newest one old
+  enough, it does not block the update; a major is proposed once it has a
+  version old enough;
+- a dependency is never taken back to an older version because the one in
+  use is young;
+- exemptions match the names dependencies are reported under;
+- when the age of a version cannot be told, the run fails. Guessing either
+  way would break the promise or stall updates silently.
+
+A packager that does not have the capability yet refuses the setting.
+
+Where each packager finds the age, and how it would hold versions back:
+
+| Packager | Age of a version | Holding back | State |
+|---|---|---|---|
+| GitHub Actions | publication of the GitHub release, else date of the commit | updater chooses the tags itself, so it chooses among the old enough ones (see "Pinned GitHub Actions") | done |
+| Go | `Time` of the version in `go list -m -json`, as the module proxy reports it | after `go get -u`, the modules that landed on a version too young are put back on the newest old enough one, the way pinned modules are put back | to do |
+| Cargo | `pubtime` of the version in the crates.io index, which the packager already reads for majors | after `cargo update`, `cargo update --precise` for the crates that landed on a version too young | to do |
+| mise | mise knows it | `mise lock --bump --minimum-release-age`, with one invocation for the exempt tools and one for the others | to do |
+| Generated workflows | publication of the release of the generator, read like an action's | the generator version is chosen among the old enough ones | to do |
+
+For Go and Cargo, a version put back can require putting others back with
+it, as pins do; what cannot be reconciled fails the run with the names.
+Indirect dependencies are held back like direct ones: the risk is the same.
 
 ## Open
 
