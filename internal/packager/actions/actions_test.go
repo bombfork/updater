@@ -210,11 +210,11 @@ jobs:
         run: echo
         env:
           version: v0.4.0
-      - uses: appleboy/discord-action@v1.3.0
+      - uses: appleboy/discord-action@` + shaNew + ` # v1.3.0
         with:
           message: "bumped"
-      - uses: "example/current@v2.0.0"
-      - uses: actions/checkout@v5
+      - uses: "example/current@` + shaOld + `" # v2.0.0
+      - uses: actions/checkout@` + shaOld + ` # v5
       - uses: example/branch@main
       - uses: example/bare@` + shaOld + `
       - uses: ./
@@ -297,6 +297,42 @@ func TestUpdateCompatibleFailsOnUnknownRepository(t *testing.T) {
 	}
 }
 
+func TestUpdateCompatiblePinsTagReferences(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, ".github/workflows/ci.yml", "steps:\n"+
+		"  - uses: actions/checkout@v6\n"+
+		"  - uses: actions/checkout@v6 # full history needed\n"+
+		"  - uses: actions/checkout@v6 # v6\n"+
+		"  - uses: 'actions/checkout@v6'\n"+
+		"  - uses: actions/checkout/sub/path@v6\n"+
+		"  - uses: jdx/mise-action@v5.6.2 #pinned by hand\n")
+	p, _ := newPackager()
+
+	if err := p.UpdateCompatible(context.Background(), root, instance, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := "steps:\n" +
+		"  - uses: actions/checkout@" + shaNew + " # v6\n" +
+		"  - uses: actions/checkout@" + shaNew + " # v6 full history needed\n" +
+		"  - uses: actions/checkout@" + shaNew + " # v6\n" +
+		"  - uses: 'actions/checkout@" + shaNew + "' # v6\n" +
+		"  - uses: actions/checkout/sub/path@" + shaNew + " # v6\n" +
+		"  - uses: jdx/mise-action@" + shaNew + " # v5.7.0 pinned by hand\n"
+	got := read(t, root, ".github/workflows/ci.yml")
+	if got != want {
+		t.Errorf("workflow after update =\n%s\nwant\n%s", got, want)
+	}
+
+	// What was written reads back as the same pins, and a second update
+	// changes nothing.
+	if err := p.UpdateCompatible(context.Background(), root, instance, nil); err != nil {
+		t.Fatal(err)
+	}
+	if again := read(t, root, ".github/workflows/ci.yml"); again != want {
+		t.Errorf("second update changed the workflow:\n%s", again)
+	}
+}
+
 func TestResolve(t *testing.T) {
 	tags := []Tag{
 		{Name: "v3.0.0", SHA: shaTop},
@@ -315,14 +351,20 @@ func TestResolve(t *testing.T) {
 	}{
 		{"commit of a full version moves within its major", tags[:5],
 			pin{tag: "v2.3.1", sha: shaOld}, pin{tag: "v2.4.0", sha: shaNew}, true},
-		{"tag reference moves within its major", tags[:5],
-			pin{tag: "v2.3.1"}, pin{tag: "v2.4.0"}, true},
+		{"tag reference moves within its major, to a commit", tags[:5],
+			pin{tag: "v2.3.1"}, pin{tag: "v2.4.0", sha: shaNew}, true},
+		{"tag reference of the newest version is pinned to its commit", tags[:5],
+			pin{tag: "v2.4.0"}, pin{tag: "v2.4.0", sha: shaNew}, true},
+		{"tag reference newer than every tag stays as it is", tags[:5],
+			pin{tag: "v2.9.0"}, pin{tag: "v2.9.0"}, true},
 		{"tags without v are versions too", tags,
 			pin{tag: "v2.3.1", sha: shaOld}, pin{tag: "2.5.0", sha: shaTop}, true},
 		{"commit of a moving tag follows the tag", tags[:5],
 			pin{tag: "v2", sha: shaOld}, pin{tag: "v2", sha: shaNew}, true},
-		{"moving tag reference is left as it is", tags[:5],
-			pin{tag: "v2"}, pin{tag: "v2"}, true},
+		{"moving tag reference is pinned to the commit of the tag", tags[:5],
+			pin{tag: "v2"}, pin{tag: "v2", sha: shaNew}, true},
+		{"moving tag reference whose tag does not exist", tags[:5],
+			pin{tag: "v7"}, pin{tag: "v7"}, false},
 		{"already the newest", tags[:5],
 			pin{tag: "v2.4.0", sha: shaNew}, pin{tag: "v2.4.0", sha: shaNew}, true},
 		{"never goes back", tags[:5],

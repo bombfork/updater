@@ -1,5 +1,6 @@
-// Package actions is the packager for the GitHub Actions a repository pins in
-// its workflows. A repository is a single instance.
+// Package actions is the packager for the GitHub Actions a repository
+// references in its workflows, which it keeps pinned to commits. A repository
+// is a single instance.
 //
 // No tool manages these pins, so this packager reads and rewrites the
 // workflow files itself and asks GitHub for the tags of each action.
@@ -209,7 +210,8 @@ func (*Packager) Snapshot(_ context.Context, root string, instance packager.Inst
 
 // UpdateCompatible implements packager.Packager. Each pin moves to the newest
 // tag of the same major, or, when it follows a moving tag such as v6, to the
-// commit that tag now points at.
+// commit that tag now points at. A reference written with a tag alone is
+// pinned to the commit of that tag, with the tag in a comment.
 func (p *Packager) UpdateCompatible(ctx context.Context, root string, instance packager.Instance, pins []string) error {
 	pinned := map[string]bool{}
 	for _, name := range pins {
@@ -249,7 +251,7 @@ func (p *Packager) apply(ctx context.Context, root string, instance packager.Ins
 				continue
 			}
 
-			lines[i] = rewrite(m, next)
+			lines[i] = rewrite(m, current, next)
 			if next.tag != current.tag {
 				followVersionInput(lines, i, current.tag, next.tag)
 			}
@@ -267,12 +269,24 @@ func (p *Packager) apply(ctx context.Context, root string, instance packager.Ins
 	return nil
 }
 
-// rewrite returns the `uses:` line matched by m, pointing at target.
-func rewrite(m []string, target pin) string {
-	if target.sha == "" {
-		return m[1] + m[2] + m[3] + "@" + target.tag + m[5] + m[6] + m[7] + m[8]
+// rewrite returns the `uses:` line matched by m, which holds current,
+// pointing at target.
+func rewrite(m []string, current, target pin) string {
+	reference := m[1] + m[2] + m[3] + "@" + target.sha + m[5]
+	if current.sha != "" {
+		// The comment already holds the tag, as its first word.
+		return reference + m[6] + target.tag + m[8]
 	}
-	return m[1] + m[2] + m[3] + "@" + target.sha + m[5] + m[6] + target.tag + m[8]
+	// The tag moves from the reference to a comment, in front of the one
+	// the line may have.
+	comment := m[7] + m[8]
+	if m[7] == current.tag {
+		comment = m[8]
+	}
+	if m[6] != "" && strings.TrimSpace(comment) != "" {
+		return reference + " # " + target.tag + " " + strings.TrimLeft(comment, " \t")
+	}
+	return reference + " # " + target.tag
 }
 
 var (

@@ -188,12 +188,25 @@ GitHub for the tags of each action.
 |---|---|
 | `owner/action@<commit> # v5.6.2` | the newest tag of the same major, with its commit; the comment follows |
 | `owner/action@<commit> # v6` | the commit `v6` now points at: maintainers move such tags at each release |
-| `owner/action@v1.2.0` | the newest tag of the same major |
-| `owner/action@v6` | nothing: it follows the tag by itself |
+| `owner/action@v1.2.0` | the newest tag of the same major, as `owner/action@<commit> # v1.3.0` |
+| `owner/action@v6` | the commit `v6` points at, as `owner/action@<commit> # v6` |
 | a branch, or a commit without a version in a comment | nothing: updater cannot tell what it stands for |
 
 A commit is part of the version in the snapshot (`v6 de0fac2`), since a pin
 on a moving tag changes without changing tag.
+
+Every reference updater follows ends up pinned to a commit. A tag can be
+moved, to a commit its maintainers never reviewed if their repository is
+compromised, and a workflow that references the tag runs whatever it points
+at. A commit cannot change. The tag goes to a comment, in front of the one
+the line may already have, which is also where updater reads it back.
+Pinning is not optional and has no setting: an action that has to stay
+referenced by tag is listed under `pin`, which keeps updater away from it.
+
+One case breaks: an action that reads its own version from the reference,
+to download the matching release. Pinned to a commit it no longer knows
+which one. bombfork/updater and bombfork/releaser are such actions and take
+the version as an input instead, which the next rule keeps in step.
 
 Two more rules:
 
@@ -253,7 +266,7 @@ major pull requests.
 |---|---|---|---|
 | Go | a new module path: `example.com/mod/v2`, `gopkg.in/yaml.v3` | for each module `go.mod` requires directly, ask for the following paths with `go list -m <path>@latest` until one does not exist | `go get <new path>@latest`, then rewrite the imports of the module's Go files to the new path |
 | Cargo | a version on another line: another major, or another minor for `0.x` | for each crate the workspace depends on and takes from crates.io, compare the locked version with the newest one in the crates.io sparse index | `cargo upgrade --incompatible allow --package <crate>`, from cargo-edit |
-| GitHub Actions | a tag of a higher major | compare the oldest major an action is pinned to with its newest tag | every pin of the action on an older major moves and keeps its form; a pin on `v6` goes to `v7`, a full version to the newest of the new major; the `version` input follows |
+| GitHub Actions | a tag of a higher major | compare the oldest major an action is pinned to with its newest tag | every reference to the action on an older major moves, pinned to a commit; one on `v6` goes to `v7`, a full version to the newest of the new major; the `version` input follows |
 
 A dependency is named without its version in a major: `github.com/google/go-github`,
 not `.../v86`. That name is the one in the commit subject, in the branch

@@ -70,9 +70,9 @@ func (p *Packager) Majors(ctx context.Context, root string, instance packager.In
 }
 
 // UpdateMajor implements packager.MajorUpdater. Every pin of the action on an
-// older major moves to the new one and keeps its form: a pin on a moving tag
-// such as v6 goes to v7 when that tag exists, any other to the newest version
-// of the new major.
+// older major moves to the new one, pinned to a commit, and keeps the form of
+// its version: a pin on a moving tag such as v6 goes to v7 when that tag
+// exists, any other to the newest version of the new major.
 func (p *Packager) UpdateMajor(ctx context.Context, root string, instance packager.Instance, major packager.Major) error {
 	return p.apply(ctx, root, instance,
 		func(current pin) bool {
@@ -90,10 +90,7 @@ func resolveMajor(tags []Tag, current pin, major string) (pin, bool) {
 	if current.tag == semver.Major(canonical(current.tag)) {
 		for _, t := range tags {
 			if canonical(t.Name) != "" && t.Name == major {
-				target.tag = t.Name
-				if current.sha != "" {
-					target.sha = t.SHA
-				}
+				target.tag, target.sha = t.Name, t.SHA
 				return target, true
 			}
 		}
@@ -112,9 +109,6 @@ func resolveMajor(tags []Tag, current pin, major string) (pin, bool) {
 	if best == "" {
 		return current, false
 	}
-	target.tag = best
-	if current.sha != "" {
-		target.sha = bestSHA
-	}
+	target.tag, target.sha = best, bestSHA
 	return target, true
 }
