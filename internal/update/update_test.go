@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bombfork/updater/internal/config"
 	"github.com/bombfork/updater/internal/packager"
@@ -235,5 +236,63 @@ func TestInstanceRunsConfiguredPostUpdate(t *testing.T) {
 	// The packager's own post-update command is replaced, not added to.
 	if want := []string{"snapshot tools", "update tools", "snapshot tools"}; !reflect.DeepEqual(fake.steps, want) {
 		t.Errorf("steps = %q, want %q", fake.steps, want)
+	}
+}
+
+// gatedPackager is a fake that can hold young versions back, and records
+// what it was asked.
+type gatedPackager struct {
+	fakePackager
+	age    time.Duration
+	exempt []string
+}
+
+func (g *gatedPackager) WithMinimumAge(age time.Duration, exempt []string) packager.Packager {
+	return &gatedPackager{fakePackager: g.fakePackager, age: age, exempt: exempt}
+}
+
+func TestNewPlanGivesThePackagerItsMinimumAge(t *testing.T) {
+	gated := &gatedPackager{fakePackager: fakePackager{instances: []packager.Instance{
+		{Packager: "fake", Dir: "."},
+		{Packager: "fake", Dir: "tools"},
+	}}}
+	cfg := &config.Config{Instances: map[string]config.Instance{
+		"fake":       {MinimumAge: config.Age(24 * time.Hour), NoMinimumAge: []string{"own/*"}},
+		"fake/tools": {},
+	}}
+
+	plan, err := NewPlan("/repo", []packager.Packager{gated}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Targets) != 2 {
+		t.Fatalf("targets = %+v, want both instances", plan.Targets)
+	}
+	with, ok := plan.Targets[0].Packager.(*gatedPackager)
+	if !ok || with.age != 24*time.Hour || !reflect.DeepEqual(with.exempt, []string{"own/*"}) {
+		t.Errorf("packager of the root instance = %+v, want one day and its exemptions", plan.Targets[0].Packager)
+	}
+	// Each instance has its own setting.
+	if plan.Targets[1].Packager != packager.Packager(gated) {
+		t.Errorf("packager of the instance without minimum age = %+v, want the packager as it is", plan.Targets[1].Packager)
+	}
+}
+
+func TestNewPlanRefusesAMinimumAgeThePackagerCannotApply(t *testing.T) {
+	fake := &fakePackager{instances: []packager.Instance{{Packager: "fake", Dir: "."}}}
+	cfg := &config.Config{Instances: map[string]config.Instance{
+		"fake": {MinimumAge: config.Age(24 * time.Hour)},
+	}}
+
+	_, err := NewPlan("/repo", []packager.Packager{fake}, cfg)
+	want := ".github/updater.yaml: fake: minimum_age is set, and the fake packager cannot tell the age of a version"
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
+	}
+
+	// Disabled, the instance is not looked at.
+	cfg.Instances["fake"] = config.Instance{Disabled: true, MinimumAge: config.Age(24 * time.Hour)}
+	if _, err := NewPlan("/repo", []packager.Packager{fake}, cfg); err != nil {
+		t.Errorf("disabled instance: err = %v, want nil", err)
 	}
 }
