@@ -130,17 +130,6 @@ func TestRenderWithNotifier(t *testing.T) {
 	wantSteps := `    steps:
       - uses: actions/checkout@aaaa # v6
       # Install here the packagers updater drives in this repository.
-      # notifier announces what updater did. Its settings are checked before
-      # updater runs: a secret that is not set stops the run here, instead of
-      # leaving it unable to say that it failed.
-      - name: Check the announcement settings
-        id: announcement
-        uses: bombfork/notifier@eeee # v0.1.0
-        with:
-          version: v0.1.0
-          channels: discord
-          discord-webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
-          validate-only: true
       - uses: bombfork/updater@bbbb # v0.5.0
         id: updater
         with:
@@ -151,10 +140,14 @@ func TestRenderWithNotifier(t *testing.T) {
           dry-run: ${{ inputs.dry_run || false }}
       # steps.updater.outputs.opened holds the pull requests opened by this
       # run, one URL per line, and is empty when there is none.
+
+      # notifier announces what updater did, after it: nothing about the
+      # announcements keeps updater from running.
       - name: Announce the pull requests opened
         if: ${{ steps.updater.outputs.opened != '' }}
         # The pull requests are open: an announcement that did not get
-        # through does not make the run a failure.
+        # through, or a secret that is not set, does not make the run a
+        # failure. The step still shows as failed in the run.
         continue-on-error: true
         uses: bombfork/notifier@eeee # v0.1.0
         with:
@@ -164,10 +157,8 @@ func TestRenderWithNotifier(t *testing.T) {
           status: info
           title: Dependency updates for ${{ github.repository }}
           message: ${{ steps.updater.outputs.opened }}
-      # Not when the settings themselves were refused: this step would be
-      # refused the same way.
       - name: Announce a failure
-        if: ${{ failure() && steps.announcement.outcome != 'failure' }}
+        if: ${{ failure() }}
         uses: bombfork/notifier@eeee # v0.1.0
         with:
           version: v0.1.0
@@ -179,6 +170,10 @@ func TestRenderWithNotifier(t *testing.T) {
 `
 	if !strings.HasSuffix(string(got), wantSteps) {
 		t.Errorf("Render() =\n%s\nwant it to end with\n%s", got, wantSteps)
+	}
+	// Whatever the secret holds, updater has run when notifier is first used.
+	if strings.Index(string(got), "bombfork/notifier@") < strings.Index(string(got), "bombfork/updater@") {
+		t.Errorf("notifier is used before updater:\n%s", got)
 	}
 	if !strings.Contains(string(got), "# Change the schedule, or what the last steps announce.\n") {
 		t.Errorf("the header still asks to add the announcements:\n%s", got)

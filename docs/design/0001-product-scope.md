@@ -35,15 +35,20 @@ task and hand the result to `peter-evans/create-pull-request` as one commit.
   notifications into updater: they are steps of the workflow, which the
   consumer owns and can change like the rest of the file. Three choices
   are made in those steps:
-  - The secret is checked before updater runs, with notifier's
-    `validate-only`. An unset secret is the usual way announcements stop
-    working without anyone noticing, and here it would also silence the
-    announcement of failures. Stopping the run is the visible outcome.
+  - **The announcements never keep updater from running.** They come after
+    the action, and nothing checks the secret before it. Opening the pull
+    requests is the work; announcing them is not. The price is known: with
+    a secret that is not set, pull requests are opened and nothing says
+    so, and a failure is not announced either. The run shows the failed
+    step. Checking the secret first, with notifier's `validate-only`, was
+    considered and refused: a notification setting would then stop the
+    dependency updates.
   - Announcing the pull requests opened uses `continue-on-error`: they are
     open whatever happens to the message. Announcing a failure does not:
     the run has failed already.
   - Without the flag nothing is written: a workflow that names a secret
-    the repository does not have would fail on its first run.
+    the repository does not have would show a failed step on every run
+    that opens a pull request.
 - **The workflow belongs to the consumer.** `updater generate` writes it
   once, as a starting point: schedule, manual trigger, a run when a
   dependency update lands on the default branch, pinned actions. It is not

@@ -176,11 +176,12 @@ With `--discord-webhook-secret`, the workflow announces what it did on Discord, 
 updater generate --discord-webhook-secret DISCORD_WEBHOOK   # with the flags above
 ```
 
-The value is the name of a secret that holds the URL of a Discord webhook, not the URL. Three steps are added, with notifier pinned to its latest release:
+The value is the name of a secret that holds the URL of a Discord webhook, not the URL. Two steps are added after the action, with notifier pinned to its latest release:
 
-- before updater runs, the secret is checked. A secret that is not set, or that is not a Discord webhook URL, stops the run there: a run that could not say it failed would be worse than one that did not start;
 - the pull requests the run opened are announced. An announcement that does not get through leaves the run green, since the pull requests are open;
 - a failed run is announced, with a link to it.
+
+Nothing about the announcements keeps updater from running. When the secret is not set, or is not a Discord webhook URL, the pull requests are opened all the same: the announcing step shows as failed in the run, which stays green, and nothing reaches Discord.
 
 Without the flag nothing is announced, and the outputs of the action are there to do it another way.
 
