@@ -113,19 +113,6 @@ jobs:
 [[- else ]]
       # Install here the packagers updater drives in this repository.
 [[- end ]]
-[[- with .Notifier ]]
-      # notifier announces what updater did. Its settings are checked before
-      # updater runs: a secret that is not set stops the run here, instead of
-      # leaving it unable to say that it failed.
-      - name: Check the announcement settings
-        id: announcement
-        uses: [[ .Action ]]@[[ .SHA ]] # [[ .Tag ]]
-        with:
-          version: [[ .Tag ]]
-          channels: discord
-          discord-webhook-url: ${{ secrets.[[ .DiscordWebhookSecret ]] }}
-          validate-only: true
-[[- end ]]
       - uses: [[ .Updater.Action ]]@[[ .Updater.SHA ]] # [[ .Updater.Tag ]]
         id: updater
         with:
@@ -134,13 +121,17 @@ jobs:
           app-installation-id: ${{ vars.[[ .AppInstallationIDVar ]] }}
           app-private-key: ${{ secrets.[[ .AppPrivateKeySecret ]] }}
           dry-run: ${{ inputs.dry_run || false }}
-[[- with .Notifier ]]
       # steps.updater.outputs.opened holds the pull requests opened by this
       # run, one URL per line, and is empty when there is none.
+[[- with .Notifier ]]
+
+      # notifier announces what updater did, after it: nothing about the
+      # announcements keeps updater from running.
       - name: Announce the pull requests opened
         if: ${{ steps.updater.outputs.opened != '' }}
         # The pull requests are open: an announcement that did not get
-        # through does not make the run a failure.
+        # through, or a secret that is not set, does not make the run a
+        # failure. The step still shows as failed in the run.
         continue-on-error: true
         uses: [[ .Action ]]@[[ .SHA ]] # [[ .Tag ]]
         with:
@@ -150,10 +141,8 @@ jobs:
           status: info
           title: Dependency updates for ${{ github.repository }}
           message: ${{ steps.updater.outputs.opened }}
-      # Not when the settings themselves were refused: this step would be
-      # refused the same way.
       - name: Announce a failure
-        if: ${{ failure() && steps.announcement.outcome != 'failure' }}
+        if: ${{ failure() }}
         uses: [[ .Action ]]@[[ .SHA ]] # [[ .Tag ]]
         with:
           version: [[ .Tag ]]
@@ -162,9 +151,6 @@ jobs:
           status: failure
           title: updater failed in ${{ github.repository }}
           url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-[[- else ]]
-      # steps.updater.outputs.opened holds the pull requests opened by this
-      # run, one URL per line, and is empty when there is none.
 [[- end ]]
 `))
 

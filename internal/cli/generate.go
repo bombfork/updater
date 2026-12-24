@@ -62,7 +62,8 @@ repository or of its organization, whose names can be set with flags.
 With --discord-webhook-secret, the workflow also announces on Discord the
 pull requests a run opened and the failure of a run, with the latest release
 of bombfork/notifier. The secret named holds the URL of the Discord webhook.
-It is checked before updater runs: when it is not set the run stops there.`,
+The announcements come after updater: a secret that is not set does not keep
+the pull requests from being opened.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			root, err := repoRoot(cmd)

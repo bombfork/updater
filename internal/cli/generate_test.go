@@ -99,11 +99,11 @@ func TestGenerateCommandWithDiscord(t *testing.T) {
 
 	got := readWorkflow(t, root)
 	// The latest full release: the workflow gives its tag as the version.
-	if n := strings.Count(got, "        uses: bombfork/notifier@n020 # v0.2.0\n        with:\n          version: v0.2.0\n"); n != 3 {
-		t.Errorf("notifier v0.2.0 is used %d times, want 3:\n%s", n, got)
+	if n := strings.Count(got, "        uses: bombfork/notifier@n020 # v0.2.0\n        with:\n          version: v0.2.0\n"); n != 2 {
+		t.Errorf("notifier v0.2.0 is used %d times, want 2:\n%s", n, got)
 	}
-	if n := strings.Count(got, "          discord-webhook-url: ${{ secrets.DISCORD_TECH_WEBHOOK }}\n"); n != 3 {
-		t.Errorf("the secret is passed %d times, want 3:\n%s", n, got)
+	if n := strings.Count(got, "          discord-webhook-url: ${{ secrets.DISCORD_TECH_WEBHOOK }}\n"); n != 2 {
+		t.Errorf("the secret is passed %d times, want 2:\n%s", n, got)
 	}
 }
 
