@@ -111,7 +111,7 @@ A typical case is the pull request that sets updater up, when its own branch is 
 On each run, `updater run`:
 
 - opens the pull request when there are updates and none is open,
-- rebuilds its branch when the updates or the base commit changed,
+- rebuilds its branch when the updates changed, and leaves it as it is when it already proposes the same changes, even if the default branch has moved since,
 - closes it and removes the branch when nothing is left to update,
 - leaves it alone when someone else pushed commits to the branch, until the pull request is closed.
 
@@ -195,9 +195,11 @@ The workflow token needs no write permission: updater authenticates as the GitHu
 
 ### Keeping pull requests mergeable
 
-When the default branch requires pull requests to be up to date, merging one updater pull request leaves the others behind. Do not update them by hand: a commit from someone else on the branch, such as the merge commit of "Update branch", makes updater leave the pull request alone. Run updater instead, it rebuilds them.
+Merging one updater pull request can change what the others have to propose: two of them often write the same lock file. Those have to be rebuilt, and running updater does it.
 
 The `push` trigger of the example does that by itself. A push trigger cannot filter on commit messages, so the job has a condition: it runs when one of the pushed commits starts with `deps(`, and is skipped on every other push. With squash merging, the commit on the default branch takes the title of the pull request, which starts with `deps(` as well.
+
+A pull request whose changes are still the ones to propose is not rebuilt, so that its checks do not run again for the same result. It is then behind the default branch. When the default branch requires pull requests to be up to date, use "Update branch" on the one you are about to merge: updater does not take the merge commit this adds for a change of yours, and keeps managing the pull request. Any other commit on the branch still makes updater leave the pull request alone.
 
 When several dependency updates are merged in a row, each one starts a run. The job's concurrency group makes the latest run replace the one in progress, which was working from an older state of the branch anyway. It is set on the job, not on the workflow: at workflow level, a push that the job skips would also cancel the run in progress, and nothing would rebuild the pull requests.
 

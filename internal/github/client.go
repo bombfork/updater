@@ -4,7 +4,9 @@ package github
 
 import (
 	"context"
+	"crypto/sha1" //nolint:gosec // git object names, see BlobSHA
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -103,34 +105,84 @@ type Commit struct {
 	// the commit to no account.
 	Author    string
 	Committer string
+	// Merge is true for a commit with several parents.
+	Merge bool
 }
 
 // WebFlow is the login GitHub commits under itself: commits created through
 // its API or its web interface have it as committer.
 const WebFlow = "web-flow"
 
-// CommitsAhead lists the commits that branch has and base does not, oldest
-// first.
-func (r *Repo) CommitsAhead(ctx context.Context, base, branch string) ([]Commit, error) {
-	var commits []Commit
+// ChangedFile is a file a branch changes compared to its base.
+type ChangedFile struct {
+	Path string
+	// SHA is the git blob of the file on the branch.
+	SHA string
+	// Removed is true when the branch deletes the file.
+	Removed bool
+}
+
+// Ahead is what a branch has that its base does not.
+type Ahead struct {
+	// Commits are oldest first.
+	Commits []Commit
+	Files   []ChangedFile
+	// Truncated is true when GitHub did not list every changed file.
+	Truncated bool
+}
+
+// maxComparedFiles is how many changed files GitHub lists in a comparison.
+const maxComparedFiles = 300
+
+// Ahead compares branch to base: the commits only the branch has, and the
+// files it changes since the two diverged.
+func (r *Repo) Ahead(ctx context.Context, base, branch string) (*Ahead, error) {
+	ahead := &Ahead{}
 	opts := &gh.ListOptions{PerPage: 100}
-	for {
+	for page := 0; ; page++ {
 		comparison, resp, err := r.gh.Repositories.CompareCommits(ctx, r.owner, r.name, base, branch, opts)
 		if err != nil {
 			return nil, fmt.Errorf("compare %s...%s: %w", base, branch, err)
 		}
 		for _, c := range comparison.Commits {
-			commits = append(commits, Commit{
+			ahead.Commits = append(ahead.Commits, Commit{
 				SHA:       c.GetSHA(),
 				Author:    c.GetAuthor().GetLogin(),
 				Committer: c.GetCommitter().GetLogin(),
+				Merge:     len(c.Parents) > 1,
 			})
 		}
+		// The files are those of the whole comparison, repeated on every
+		// page of commits.
+		if page == 0 {
+			for _, f := range comparison.Files {
+				ahead.Files = append(ahead.Files, ChangedFile{
+					Path:    f.GetFilename(),
+					SHA:     f.GetSHA(),
+					Removed: f.GetStatus() == "removed",
+				})
+				// A rename is one entry for GitHub, and two changes for
+				// who writes the files: the new path and the old one gone.
+				if f.GetStatus() == "renamed" {
+					ahead.Files = append(ahead.Files, ChangedFile{Path: f.GetPreviousFilename(), Removed: true})
+				}
+			}
+			ahead.Truncated = len(comparison.Files) >= maxComparedFiles
+		}
 		if resp.NextPage == 0 {
-			return commits, nil
+			return ahead, nil
 		}
 		opts.Page = resp.NextPage
 	}
+}
+
+// BlobSHA returns the name git gives a file with this content, which is how
+// GitHub identifies the files of a comparison.
+func BlobSHA(content []byte) string {
+	// SHA-1 is what git uses to name objects, not a security measure here.
+	object := append(fmt.Appendf(nil, "blob %d\x00", len(content)), content...)
+	sum := sha1.Sum(object) //nolint:gosec
+	return hex.EncodeToString(sum[:])
 }
 
 // FileChange is one file to write or delete in a commit.

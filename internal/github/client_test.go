@@ -101,26 +101,54 @@ func TestBranchNotFound(t *testing.T) {
 	}
 }
 
-func TestCommitsAhead(t *testing.T) {
+func TestAhead(t *testing.T) {
 	a, repo := newAPI(t)
 	a.on("GET /repos/acme/app/compare/{basehead...}", 200, `{"commits":[
-		{"sha":"c1","author":{"login":"updater[bot]"},"committer":{"login":"web-flow"}},
-		{"sha":"c2","author":{"login":"ada"},"committer":{"login":"ada"}},
-		{"sha":"c3","commit":{"committer":{"name":"Unknown","email":"nobody@example.com"}}}
+		{"sha":"c1","author":{"login":"updater[bot]"},"committer":{"login":"web-flow"},"parents":[{"sha":"p0"}]},
+		{"sha":"c2","author":{"login":"ada"},"committer":{"login":"ada"},"parents":[{"sha":"c1"}]},
+		{"sha":"c3","commit":{"committer":{"name":"Unknown","email":"nobody@example.com"}}},
+		{"sha":"m1","author":{"login":"ada"},"committer":{"login":"web-flow"},"parents":[{"sha":"c3"},{"sha":"p1"}]}
+	],"files":[
+		{"filename":"go.mod","sha":"b1","status":"modified"},
+		{"filename":"new.go","sha":"b2","status":"added"},
+		{"filename":"vendor/old.go","sha":"b3","status":"removed"},
+		{"filename":"b.go","previous_filename":"a.go","sha":"b4","status":"renamed"}
 	]}`)
 
-	got, err := repo.CommitsAhead(context.Background(), "main", "updater/go/compatible")
+	got, err := repo.Ahead(context.Background(), "main", "updater/go/compatible")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Commit{
-		{SHA: "c1", Author: "updater[bot]", Committer: WebFlow},
-		{SHA: "c2", Author: "ada", Committer: "ada"},
-		// A commit GitHub matches to no account has no login.
-		{SHA: "c3"},
+	want := &Ahead{
+		Commits: []Commit{
+			{SHA: "c1", Author: "updater[bot]", Committer: WebFlow},
+			{SHA: "c2", Author: "ada", Committer: "ada"},
+			// A commit GitHub matches to no account has no login.
+			{SHA: "c3"},
+			{SHA: "m1", Author: "ada", Committer: WebFlow, Merge: true},
+		},
+		Files: []ChangedFile{
+			{Path: "go.mod", SHA: "b1"},
+			{Path: "new.go", SHA: "b2"},
+			{Path: "vendor/old.go", SHA: "b3", Removed: true},
+			{Path: "b.go", SHA: "b4"},
+			{Path: "a.go", Removed: true},
+		},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("CommitsAhead() = %+v, want %+v", got, want)
+		t.Errorf("Ahead() = %+v, want %+v", got, want)
+	}
+}
+
+func TestBlobSHA(t *testing.T) {
+	// As `git hash-object` names them.
+	for content, want := range map[string]string{
+		"":        "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+		"hello\n": "ce013625030ba8dba906f756967f9e9ca394464a",
+	} {
+		if got := BlobSHA([]byte(content)); got != want {
+			t.Errorf("BlobSHA(%q) = %s, want %s", content, got, want)
+		}
 	}
 }
 

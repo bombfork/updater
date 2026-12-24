@@ -5,7 +5,6 @@ package rolling
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 
 	"github.com/bombfork/updater/internal/github"
@@ -17,7 +16,7 @@ import (
 type Host interface {
 	Branch(ctx context.Context, branch string) (*github.Branch, error)
 	Branches(ctx context.Context, prefix string) ([]string, error)
-	CommitsAhead(ctx context.Context, base, branch string) ([]github.Commit, error)
+	Ahead(ctx context.Context, base, branch string) (*github.Ahead, error)
 	CreateTree(ctx context.Context, parentSHA string, files []github.FileChange) (string, error)
 	CreateCommit(ctx context.Context, parentSHA, treeSHA, message string) (string, error)
 	SetBranch(ctx context.Context, branch, sha string) error
@@ -119,23 +118,26 @@ func (s *Sync) Apply(ctx context.Context, p Proposal) (Outcome, error) {
 		outcome.Number, outcome.URL = pr.Number, pr.URL
 	}
 
-	// A touched branch is only protected while its pull request is open:
-	// closing the pull request hands the branch back.
-	if branch != nil && pr != nil {
-		touched, err := s.touched(ctx, p.Branch, pr)
-		if err != nil {
+	// What the branch holds, to tell who put it there and whether it
+	// already proposes the same thing.
+	var ahead *github.Ahead
+	if branch != nil {
+		if ahead, err = s.Host.Ahead(ctx, s.Base, p.Branch); err != nil {
 			return outcome, err
 		}
-		if touched {
-			outcome.Action = LeftAlone
-			return outcome, s.explainLeftAlone(ctx, pr.Number)
-		}
+	}
+
+	// A touched branch is only protected while its pull request is open:
+	// closing the pull request hands the branch back.
+	if ahead != nil && pr != nil && touched(ahead, pr) {
+		outcome.Action = LeftAlone
+		return outcome, s.explainLeftAlone(ctx, pr.Number)
 	}
 
 	if len(p.Files) == 0 {
 		return s.retire(ctx, outcome, branch != nil, pr)
 	}
-	return s.propose(ctx, outcome, p, branch, pr)
+	return s.propose(ctx, outcome, p, ahead, pr)
 }
 
 // touched reports whether the branch has a commit updater did not make.
@@ -145,17 +147,45 @@ func (s *Sync) Apply(ctx context.Context, p Proposal) (Outcome, error) {
 // and committed by GitHub. A commit pushed with git has another committer,
 // even when it amends one of updater's; a commit made in the GitHub web
 // interface has another author.
-func (s *Sync) touched(ctx context.Context, branch string, pr *github.PullRequest) (bool, error) {
-	commits, err := s.Host.CommitsAhead(ctx, s.Base, branch)
-	if err != nil {
-		return false, err
-	}
-	for _, c := range commits {
+//
+// Merge commits made by GitHub do not count. They are what the "Update
+// branch" button of a pull request adds to bring the base branch in, which
+// changes nothing of what the pull request proposes. A merge made elsewhere
+// and pushed can hold anything, and counts.
+func touched(ahead *github.Ahead, pr *github.PullRequest) bool {
+	for _, c := range ahead.Commits {
+		if c.Merge && c.Committer == github.WebFlow {
+			continue
+		}
 		if c.Author != pr.Author || c.Committer != github.WebFlow {
-			return true, nil
+			return true
 		}
 	}
-	return false, nil
+	return false
+}
+
+// sameContent reports whether a branch already changes exactly the proposed
+// files, to exactly the proposed content. The base the branch was built on
+// plays no part: a pull request that is only behind proposes the same thing.
+func sameContent(ahead *github.Ahead, files []github.FileChange) bool {
+	// Without the full list of what the branch changes, nothing can be said.
+	if ahead == nil || ahead.Truncated || len(ahead.Files) != len(files) {
+		return false
+	}
+	onBranch := make(map[string]github.ChangedFile, len(ahead.Files))
+	for _, f := range ahead.Files {
+		onBranch[f.Path] = f
+	}
+	for _, f := range files {
+		existing, ok := onBranch[f.Path]
+		if !ok || existing.Removed != f.Delete {
+			return false
+		}
+		if !f.Delete && existing.SHA != github.BlobSHA(f.Content) {
+			return false
+		}
+	}
+	return true
 }
 
 // explainLeftAlone comments on the pull request, once.
@@ -196,27 +226,22 @@ func (s *Sync) retire(ctx context.Context, outcome Outcome, branchExists bool, p
 	return outcome, s.Host.DeleteBranch(ctx, outcome.Branch)
 }
 
-// propose rebuilds the branch when it does not already hold the proposed
-// commit, and opens or refreshes the pull request.
-func (s *Sync) propose(ctx context.Context, outcome Outcome, p Proposal, branch *github.Branch, pr *github.PullRequest) (Outcome, error) {
+// propose rebuilds the branch when it does not already propose the same
+// changes, and opens or refreshes the pull request.
+//
+// A branch that proposes the same changes is left as it is, even when the
+// base branch has moved since: rebuilding it would only run the checks of
+// the pull request again for the same result. ahead is nil when the branch
+// does not exist.
+func (s *Sync) propose(ctx context.Context, outcome Outcome, p Proposal, ahead *github.Ahead, pr *github.PullRequest) (Outcome, error) {
 	title, body := pullRequestText(p.Message, p.Notes)
+	rebuild := !sameContent(ahead, p.Files)
 
-	if s.DryRun {
-		// Telling an unchanged branch from one to rebuild needs the new
-		// tree, which a dry run does not create.
-		outcome.Action = Updated
-		if pr == nil {
-			outcome.Action = Created
+	if rebuild && !s.DryRun {
+		tree, err := s.Host.CreateTree(ctx, s.BaseSHA, p.Files)
+		if err != nil {
+			return outcome, err
 		}
-		return outcome, nil
-	}
-
-	tree, err := s.Host.CreateTree(ctx, s.BaseSHA, p.Files)
-	if err != nil {
-		return outcome, err
-	}
-	rebuilt := branch == nil || branch.TreeSHA != tree || !slices.Equal(branch.Parents, []string{s.BaseSHA})
-	if rebuilt {
 		sha, err := s.Host.CreateCommit(ctx, s.BaseSHA, tree, p.Message)
 		if err != nil {
 			return outcome, err
@@ -227,22 +252,28 @@ func (s *Sync) propose(ctx context.Context, outcome Outcome, p Proposal, branch 
 	}
 
 	if pr == nil {
+		outcome.Action = Created
+		if s.DryRun {
+			return outcome, nil
+		}
 		created, err := s.Host.CreatePullRequest(ctx, p.Branch, s.Base, title, body)
 		if err != nil {
 			return outcome, err
 		}
-		outcome.Action, outcome.Number, outcome.URL = Created, created.Number, created.URL
+		outcome.Number, outcome.URL = created.Number, created.URL
 		return outcome, nil
 	}
 
 	outcome.Action = Unchanged
-	if rebuilt {
+	if rebuild {
 		outcome.Action = Updated
 	}
 	if pr.Title != title || pr.Body != body {
 		outcome.Action = Updated
-		if err := s.Host.UpdatePullRequest(ctx, pr.Number, title, body); err != nil {
-			return outcome, err
+		if !s.DryRun {
+			if err := s.Host.UpdatePullRequest(ctx, pr.Number, title, body); err != nil {
+				return outcome, err
+			}
 		}
 	}
 	return outcome, nil

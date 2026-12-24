@@ -44,8 +44,8 @@ func (s *stubHost) Branch(_ context.Context, name string) (*github.Branch, error
 
 func (*stubHost) Branches(context.Context, string) ([]string, error) { return nil, nil }
 
-func (*stubHost) CommitsAhead(context.Context, string, string) ([]github.Commit, error) {
-	return nil, nil
+func (*stubHost) Ahead(context.Context, string, string) (*github.Ahead, error) {
+	return &github.Ahead{}, nil
 }
 
 func (*stubHost) CreateTree(context.Context, string, []github.FileChange) (string, error) {
@@ -192,7 +192,7 @@ func TestDescribe(t *testing.T) {
 	}{
 		{rolling.Outcome{Action: rolling.None}, nil, false, "==> go/tools: up to date"},
 		{rolling.Outcome{Action: rolling.Updated, Number: 4}, changes, false, "==> go/tools: 2 changed, pull request #4 updated"},
-		{rolling.Outcome{Action: rolling.Updated, Number: 4}, changes, true, "==> go/tools: 2 changed, pull request #4 would be updated if it differs"},
+		{rolling.Outcome{Action: rolling.Updated, Number: 4}, changes, true, "==> go/tools: 2 changed, pull request #4 would be updated"},
 		{rolling.Outcome{Action: rolling.Unchanged, Number: 4}, changes, false, "==> go/tools: 2 changed, pull request #4 already up to date"},
 		{rolling.Outcome{Action: rolling.Closed, Number: 4}, nil, false, "==> go/tools: up to date, pull request #4 closed"},
 		{rolling.Outcome{Action: rolling.Closed, Number: 4}, nil, true, "==> go/tools: up to date, pull request #4 would be closed"},
