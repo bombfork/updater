@@ -28,24 +28,33 @@ func isMoving(tag string) bool {
 	return strings.Count(tag, ".") < 2
 }
 
+// commitOf returns the commit a tag points at, and false when tags does not
+// hold it.
+func commitOf(tags []Tag, name string) (string, bool) {
+	for _, t := range tags {
+		if t.Name == name {
+			return t.SHA, true
+		}
+	}
+	return "", false
+}
+
 // resolve returns what current should become given the tags of its
 // repository. It reports false when the tags hold nothing usable, in which
 // case the pin is left alone.
+//
+// The result is always pinned to a commit: a reference written with a tag
+// alone, such as @v6, becomes the commit that tag points at.
 func resolve(tags []Tag, current pin) (pin, bool) {
 	target := current
 
 	if isMoving(current.tag) {
-		// A tag reference follows the moving tag by itself.
-		if current.sha == "" {
-			return current, true
+		sha, found := commitOf(tags, current.tag)
+		if !found {
+			return current, false
 		}
-		for _, t := range tags {
-			if t.Name == current.tag {
-				target.sha = t.SHA
-				return target, true
-			}
-		}
-		return current, false
+		target.sha = sha
+		return target, true
 	}
 
 	// The newest full version of the same major. Moving tags are not
@@ -61,13 +70,18 @@ func resolve(tags []Tag, current pin) (pin, bool) {
 			best, bestSHA = t.Name, t.SHA
 		}
 	}
+	if best == "" {
+		return current, false
+	}
 	// Never go back: the pinned version may be newer than every tag found.
-	if best == "" || semver.Compare(canonical(best), canonical(current.tag)) <= 0 {
-		return current, best != ""
+	if semver.Compare(canonical(best), canonical(current.tag)) <= 0 {
+		if current.sha == "" {
+			if sha, found := commitOf(tags, current.tag); found {
+				target.sha = sha
+			}
+		}
+		return target, true
 	}
-	target.tag = best
-	if current.sha != "" {
-		target.sha = bestSHA
-	}
+	target.tag, target.sha = best, bestSHA
 	return target, true
 }

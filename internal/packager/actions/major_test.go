@@ -80,7 +80,7 @@ func TestUpdateMajor(t *testing.T) {
 			major: packager.Major{Dependency: "actions/checkout", From: "v6", To: "v7"},
 			want: `steps:
   - uses: actions/checkout@` + shaV7 + ` # v7
-  - uses: actions/checkout@v7
+  - uses: actions/checkout@` + shaV7 + ` # v7
   - uses: jdx/mise-action@` + shaOld + ` # v5.6.2
   - uses: bombfork/updater@` + shaOld + ` # v0.5.0
     with:
