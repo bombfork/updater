@@ -29,9 +29,10 @@ Why:
 
 ## Rolling pull requests
 
-Each pull request lives on a fixed branch. On every run, updater rebuilds
-the branch from the default branch and updates the pull request, or opens
-it if it does not exist. A pull request with nothing left to propose is
+Each pull request lives on a fixed branch. On every run, updater works out
+what to propose from the default branch, rebuilds the branch when that
+differs from what it proposes, and updates the pull request, or opens it if
+it does not exist. A pull request with nothing left to propose is
 closed and its branch removed.
 
 Branch names start with the commit scope of the instance and end with the
@@ -56,9 +57,17 @@ for a branch at each of those levels, for the instances it is about to
 handle, and stops with its name when there is one: once, before anything is
 written, in a dry run as well.
 
-A branch holds a single commit on top of the commit updater ran on. It is
-left as it is when it already holds exactly that; otherwise a new commit
-replaces it. The commit is created through the GitHub API as the GitHub App
+A branch is built as a single commit on top of the commit updater ran on.
+It is left as it is when it already proposes the same changes: the same
+files, with the same content, compared to where it left the default branch.
+Otherwise a new commit replaces it.
+
+The default branch moving is not a reason to rebuild. Every merged update
+starts a run, and rebuilding every other pull request each time would run
+their checks again for the same changes. A pull request left that way is
+behind the default branch, which GitHub brings in with "Update branch" where
+the repository requires it. When the default branch changed a file the pull
+request writes, the content to propose differs and the branch is rebuilt. The commit is created through the GitHub API as the GitHub App
 updater authenticates with, and GitHub signs it. updater never pushes with
 git.
 
@@ -68,8 +77,8 @@ on the next run as long as there is something to propose.
 A run can be interrupted at any point, and a newer run is allowed to cancel
 one in progress. Each run works out the whole state again from the base
 branch, and every step can be repeated: a branch left without its pull
-request gets one on the next run, a pull request left on an older base is
-rebuilt.
+request gets one on the next run, a pull request that proposes something
+outdated is rebuilt.
 
 ## Pull requests a human has touched
 
@@ -85,6 +94,12 @@ the manual part of a major update.
 How updater tells: a commit is updater's when its author is the account that
 opened the pull request and its committer is GitHub. Any other commit means
 the branch has been modified.
+
+Merge commits made by GitHub are the exception: they do not count. "Update
+branch" adds one
+to bring the default branch in, which changes nothing of what the pull
+request proposes, and is needed to merge a pull request updater did not
+rebuild.
 
 | Commit made by | Author | Committer |
 |---|---|---|

@@ -70,7 +70,7 @@ func summaryPullRequest(o rolling.InstanceOutcome, dryRun bool) string {
 	case rolling.Created:
 		return ref + " " + did("opened", "would be opened")
 	case rolling.Updated:
-		return ref + " " + did("updated", "would be updated if it differs")
+		return ref + " " + did("updated", "would be updated")
 	case rolling.Unchanged:
 		return ref + " already up to date"
 	case rolling.Closed:

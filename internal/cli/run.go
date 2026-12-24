@@ -236,7 +236,7 @@ func describe(o rolling.InstanceOutcome, dryRun bool) string {
 	case rolling.Created:
 		line = fmt.Sprintf("%s, %s %s", what, pr, did("opened", "would be opened"))
 	case rolling.Updated:
-		line = fmt.Sprintf("%s, %s %s", what, pr, did("updated", "would be updated if it differs"))
+		line = fmt.Sprintf("%s, %s %s", what, pr, did("updated", "would be updated"))
 	case rolling.Unchanged:
 		line = fmt.Sprintf("%s, %s already up to date", what, pr)
 	case rolling.Closed:
