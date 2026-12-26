@@ -187,6 +187,29 @@ were given up:
 - A rebase done locally and signed by the person merging cannot be pushed
   to a branch that only takes pull requests.
 
+## Assignees
+
+A pull request can be assigned when updater opens it, so that it lands in
+someone's list instead of waiting to be noticed. The logins are given to
+`updater run` with `--assignees`, through the `assignees` input of the
+action, which the generated workflow reads from a variable
+(`UPDATER_ASSIGNEES`).
+
+- A variable and not `.github/updater.yaml`: who looks at dependency
+  updates is about the people around a repository, not about its
+  dependencies, and is usually the same across an organization. One
+  organization variable covers every repository, and a repository variable
+  overrides it, without a commit in each.
+- Only at opening. Afterwards the assignees belong to the repository:
+  someone who unassigns themselves, or hands the pull request over, is not
+  put back by the next run. The other side of it is that a pull request
+  opened before the variable was set stays unassigned.
+- Never a failure. GitHub silently leaves out an account that has no access
+  to the repository, and the call itself can be refused. Either way the pull
+  request is open: the run reports a warning next to it and goes on. Failing
+  would stop the instances that come next, for a run that would pass the
+  next time since the pull request would then exist.
+
 ## Open
 
 - Labels on pull requests. The workflows being replaced set `dependencies`.

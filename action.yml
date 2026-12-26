@@ -30,6 +30,13 @@ inputs:
     description: Set to "true" to show what would be done without writing to GitHub.
     required: false
     default: 'false'
+  assignees:
+    description: |
+      GitHub logins to assign a pull request to when updater opens it,
+      separated by commas or spaces. Typically a repository or organization
+      variable; empty assigns no one.
+    required: false
+    default: ''
   working-directory:
     description: Root of the repository to update.
     required: false
@@ -143,11 +150,15 @@ runs:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         UPDATER_DIR: ${{ runner.tool_cache }}/updater/${{ steps.version.outputs.version }}
         DRY_RUN: ${{ inputs.dry-run }}
+        ASSIGNEES: ${{ inputs.assignees }}
         REPO_ROOT: ${{ inputs.working-directory }}
       run: |
         set -euo pipefail
         args=(run --repo-root "${REPO_ROOT}")
         if [[ "${DRY_RUN}" == "true" ]]; then
           args+=(--dry-run)
+        fi
+        if [[ -n "${ASSIGNEES}" ]]; then
+          args+=(--assignees "${ASSIGNEES}")
         fi
         "${UPDATER_DIR}/updater" "${args[@]}"

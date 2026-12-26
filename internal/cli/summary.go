@@ -29,7 +29,11 @@ func summary(outcomes []rolling.InstanceOutcome, dryRun bool, runErr error) stri
 			if o.Major != nil {
 				changes = fmt.Sprintf("major: %s %s to %s", o.Major.Dependency, o.Major.From, o.Major.To)
 			}
-			fmt.Fprintf(&b, "| `%s` | %s | %s |\n", o.Instance.Scope(), changes, summaryPullRequest(o, dryRun))
+			pr := summaryPullRequest(o, dryRun)
+			if o.Warning != "" {
+				pr += "<br>**Warning:** " + strings.ReplaceAll(o.Warning, "\n", " ")
+			}
+			fmt.Fprintf(&b, "| `%s` | %s | %s |\n", o.Instance.Scope(), changes, pr)
 		}
 	}
 

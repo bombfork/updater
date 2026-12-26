@@ -23,6 +23,9 @@ type Options struct {
 	AppIDVar             string
 	AppInstallationIDVar string
 	AppPrivateKeySecret  string
+	// AssigneesVar names the variable that holds the logins the pull
+	// requests are assigned to.
+	AssigneesVar string
 
 	// Checkout and Updater are the actions every workflow uses.
 	Checkout actions.Reference
@@ -121,6 +124,9 @@ jobs:
           app-installation-id: ${{ vars.[[ .AppInstallationIDVar ]] }}
           app-private-key: ${{ secrets.[[ .AppPrivateKeySecret ]] }}
           dry-run: ${{ inputs.dry_run || false }}
+          # Logins the pull requests opened are assigned to, separated by
+          # commas. No one is assigned while the variable is not set.
+          assignees: ${{ vars.[[ .AssigneesVar ]] }}
       # steps.updater.outputs.opened holds the pull requests opened by this
       # run, one URL per line, and is empty when there is none.
 [[- with .Notifier ]]

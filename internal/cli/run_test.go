@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -32,6 +33,7 @@ func (s *stubWorktree) Restore(context.Context) error {
 // branches listed in existing.
 type stubHost struct {
 	opened   []string
+	assigned []string
 	existing map[string]bool
 }
 
@@ -67,6 +69,11 @@ func (*stubHost) OpenPullRequest(context.Context, string) (*github.PullRequest, 
 func (s *stubHost) CreatePullRequest(_ context.Context, branch, _, _, _ string) (*github.PullRequest, error) {
 	s.opened = append(s.opened, branch)
 	return &github.PullRequest{Number: 3, URL: "https://example.com/3"}, nil
+}
+
+func (s *stubHost) Assign(_ context.Context, _ int, logins []string) ([]string, error) {
+	s.assigned = append(s.assigned, logins...)
+	return nil, nil
 }
 
 func (*stubHost) UpdatePullRequest(context.Context, int, string, string) error { return nil }
@@ -204,5 +211,44 @@ func TestDescribe(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("describe(%s, dryRun=%v) =\n%s\nwant\n%s", tt.outcome.Action, tt.dryRun, got, tt.want)
 		}
+	}
+}
+
+func TestRunCommandAssignees(t *testing.T) {
+	host := withRunEnv(t, true, packager.Instance{Packager: "stub", Dir: "."})
+
+	// As a variable holds them: spaces, a leading @, a login given twice.
+	if _, err := run(t, "run", "--assignees", "ada, @grace ,ada"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"ada", "grace"}; !reflect.DeepEqual(host.assigned, want) {
+		t.Errorf("assigned = %q, want %q", host.assigned, want)
+	}
+}
+
+func TestRunCommandWithoutAssignees(t *testing.T) {
+	host := withRunEnv(t, true, packager.Instance{Packager: "stub", Dir: "."})
+
+	// What the workflow passes when the variable is not set.
+	if _, err := run(t, "run", "--assignees", ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.assigned) != 0 {
+		t.Errorf("assigned = %q, want no one", host.assigned)
+	}
+}
+
+func TestDescribeWarning(t *testing.T) {
+	outcome := rolling.InstanceOutcome{
+		Instance: packager.Instance{Packager: "stub", Dir: "."},
+		Changes:  []packager.Change{{}},
+		Outcome:  rolling.Outcome{Action: rolling.Created, Number: 3, URL: "https://example.com/3", Warning: "not assigned to grace"},
+	}
+	want := "==> stub: 1 changed, pull request #3 opened\n    https://example.com/3\n    warning: not assigned to grace"
+	if got := describe(outcome, false); got != want {
+		t.Errorf("describe() =\n%s\nwant\n%s", got, want)
+	}
+	if got := summary([]rolling.InstanceOutcome{outcome}, false, nil); !strings.Contains(got, "| [#3](https://example.com/3) opened<br>**Warning:** not assigned to grace |\n") {
+		t.Errorf("summary misses the warning:\n%s", got)
 	}
 }

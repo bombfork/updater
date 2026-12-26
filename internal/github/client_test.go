@@ -329,3 +329,30 @@ func TestComments(t *testing.T) {
 		t.Errorf("Comments() = %q", got)
 	}
 }
+
+func TestAssign(t *testing.T) {
+	a, repo := newAPI(t)
+	// GitHub answers 201 and leaves out who cannot be assigned.
+	a.on("POST /repos/acme/app/issues/8/assignees", 201, `{"number":8,"assignees":[{"login":"Ada"}]}`)
+
+	refused, err := repo.Assign(context.Background(), 8, []string{"ada", "grace"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"grace"}; !reflect.DeepEqual(refused, want) {
+		t.Errorf("refused = %q, want %q", refused, want)
+	}
+	want := map[string]any{"assignees": []any{"ada", "grace"}}
+	if sent := a.sent("POST /repos/acme/app/issues/8/assignees"); !reflect.DeepEqual(sent, want) {
+		t.Errorf("payload = %v, want %v", sent, want)
+	}
+}
+
+func TestAssignFails(t *testing.T) {
+	a, repo := newAPI(t)
+	a.on("POST /repos/acme/app/issues/8/assignees", 403, `{"message":"Resource not accessible by integration"}`)
+
+	if _, err := repo.Assign(context.Background(), 8, []string{"ada"}); err == nil || !strings.Contains(err.Error(), "assign pull request #8") {
+		t.Errorf("err = %v, want it to name the pull request", err)
+	}
+}

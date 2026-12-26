@@ -14,6 +14,7 @@ func options() Options {
 		AppIDVar:             "MAINTENANCE_APP_ID",
 		AppInstallationIDVar: "MAINTENANCE_APP_INST_ID",
 		AppPrivateKeySecret:  "MAINTENANCE_APP_PEM",
+		AssigneesVar:         "UPDATER_ASSIGNEES",
 		Checkout:             actions.Reference{Action: "actions/checkout", SHA: "aaaa", Tag: "v6"},
 		Updater:              actions.Reference{Action: "bombfork/updater", SHA: "bbbb", Tag: "v0.5.0"},
 	}
@@ -72,6 +73,9 @@ jobs:
           app-installation-id: ${{ vars.MAINTENANCE_APP_INST_ID }}
           app-private-key: ${{ secrets.MAINTENANCE_APP_PEM }}
           dry-run: ${{ inputs.dry_run || false }}
+          # Logins the pull requests opened are assigned to, separated by
+          # commas. No one is assigned while the variable is not set.
+          assignees: ${{ vars.UPDATER_ASSIGNEES }}
       # steps.updater.outputs.opened holds the pull requests opened by this
       # run, one URL per line, and is empty when there is none.
 `
@@ -138,6 +142,9 @@ func TestRenderWithNotifier(t *testing.T) {
           app-installation-id: ${{ vars.MAINTENANCE_APP_INST_ID }}
           app-private-key: ${{ secrets.MAINTENANCE_APP_PEM }}
           dry-run: ${{ inputs.dry_run || false }}
+          # Logins the pull requests opened are assigned to, separated by
+          # commas. No one is assigned while the variable is not set.
+          assignees: ${{ vars.UPDATER_ASSIGNEES }}
       # steps.updater.outputs.opened holds the pull requests opened by this
       # run, one URL per line, and is empty when there is none.
 
