@@ -135,6 +135,8 @@ On each run, `updater run`:
 - closes it and removes the branch when nothing is left to update,
 - leaves it alone when someone else pushed commits to the branch, until the pull request is closed.
 
+With `--assignees ada,grace`, a pull request is assigned to these accounts when it is opened. Only then: updater does not come back to who is assigned, so removing or changing the assignee of an open pull request sticks. GitHub only assigns to accounts with access to the repository; one it does not take is reported as a warning, and the run goes on.
+
 In GitHub Actions, the run is also reported in the job summary: one line per instance with its pull request, and in a dry run the commit messages that would be used.
 
 ### Credentials
@@ -163,6 +165,8 @@ updater generate \
   --app-installation-id-var MAINTENANCE_APP_INST_ID \
   --app-private-key-secret MAINTENANCE_APP_PEM
 ```
+
+The pull requests are assigned to the logins held by the variable `UPDATER_ASSIGNEES` (`--assignees-var` names another), separated by commas: `ada` or `ada,grace`. It can be a variable of the repository or of the organization, a repository one taking over. While it is not set, no one is assigned.
 
 It sets up mise when the repository has a mise configuration, Go when it only has Go modules. `--cron` and `--branch` change the schedule and the default branch; `--force` replaces an existing file.
 
@@ -221,6 +225,7 @@ jobs:
           app-id: ${{ vars.MAINTENANCE_APP_ID }}
           app-installation-id: ${{ vars.MAINTENANCE_APP_INST_ID }}
           app-private-key: ${{ secrets.MAINTENANCE_APP_PEM }}
+          assignees: ${{ vars.UPDATER_ASSIGNEES }}
       - name: Announce new pull requests
         if: steps.updater.outputs.opened != ''
         env:
@@ -245,6 +250,7 @@ When several dependency updates are merged in a row, each one starts a run. The 
 | `app-id`, `app-installation-id`, `app-private-key` | required | GitHub App credentials |
 | `version` | the tag in `uses:` | Release to run. Required when `uses:` pins the action to a commit SHA: `uses: bombfork/updater@<sha>` with `version: v0.3.0` |
 | `dry-run` | `false` | `true` to write nothing to GitHub |
+| `assignees` | none | GitHub logins to assign a pull request to when it is opened, separated by commas or spaces |
 | `working-directory` | the workspace | Root of the repository to update |
 | `github-token` | the workflow token | Given to the packagers as `GITHUB_TOKEN`; mise queries GitHub to find new versions. updater itself does not use it |
 

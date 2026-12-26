@@ -58,7 +58,8 @@ jobs:
           # For mise, which queries GitHub when it looks for new versions.
           GITHUB_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
-        run: ./updater run $DRY_RUN
+          ASSIGNEES: ${{ vars.UPDATER_ASSIGNEES }}
+        run: ./updater run $DRY_RUN --assignees "$ASSIGNEES"
 
   action:
     if: ${{ inputs.released_version }}
@@ -81,6 +82,7 @@ jobs:
           app-installation-id: ${{ vars.MAINTENANCE_APP_INST_ID }}
           app-private-key: ${{ secrets.MAINTENANCE_APP_PEM }}
           dry-run: ${{ inputs.dry_run }}
+          assignees: ${{ vars.UPDATER_ASSIGNEES }}
       - name: Show outputs
         env:
           OPENED: ${{ steps.updater.outputs.opened }}

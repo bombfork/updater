@@ -55,11 +55,14 @@ func TestGenerateCommandWithMise(t *testing.T) {
 		"--app-id-var", "MAINTENANCE_APP_ID",
 		"--app-installation-id-var", "MAINTENANCE_APP_INST_ID",
 		"--app-private-key-secret", "MAINTENANCE_APP_PEM",
+		"--assignees-var", "DEPS_ASSIGNEES",
 		"--cron", "0 3 * * 1")
 
 	wantOut := "wrote .github/workflows/updater.yml, running updater v" + Version + "\n" +
 		"it expects the GitHub App credentials in:\n" +
-		"  variable MAINTENANCE_APP_ID\n  variable MAINTENANCE_APP_INST_ID\n  secret   MAINTENANCE_APP_PEM\n"
+		"  variable MAINTENANCE_APP_ID\n  variable MAINTENANCE_APP_INST_ID\n  secret   MAINTENANCE_APP_PEM\n" +
+		"it assigns the pull requests it opens to the logins in, when set:\n" +
+		"  variable DEPS_ASSIGNEES\n"
 	if out != wantOut {
 		t.Errorf("output =\n%s\nwant\n%s", out, wantOut)
 	}
@@ -74,6 +77,7 @@ func TestGenerateCommandWithMise(t *testing.T) {
 		"          version: v" + Version + "\n",
 		"          app-id: ${{ vars.MAINTENANCE_APP_ID }}\n",
 		"          app-private-key: ${{ secrets.MAINTENANCE_APP_PEM }}\n",
+		"          assignees: ${{ vars.DEPS_ASSIGNEES }}\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("workflow misses %q:\n%s", want, got)

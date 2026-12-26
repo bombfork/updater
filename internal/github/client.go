@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	gh "github.com/google/go-github/v94/github"
@@ -329,6 +330,26 @@ func (r *Repo) CreatePullRequest(ctx context.Context, branch, base, title, body 
 		return nil, fmt.Errorf("create pull request for %s: %w", branch, err)
 	}
 	return convertPullRequest(pr), nil
+}
+
+// Assign assigns a pull request to the given logins, on top of whoever is
+// assigned already. It returns the logins GitHub did not take: it drops
+// without an error those that cannot be assigned in the repository.
+func (r *Repo) Assign(ctx context.Context, number int, logins []string) ([]string, error) {
+	issue, _, err := r.gh.Issues.AddAssignees(ctx, r.owner, r.name, number, logins)
+	if err != nil {
+		return nil, fmt.Errorf("assign pull request #%d: %w", number, err)
+	}
+	var refused []string
+	for _, login := range logins {
+		taken := slices.ContainsFunc(issue.Assignees, func(u *gh.User) bool {
+			return strings.EqualFold(u.GetLogin(), login)
+		})
+		if !taken {
+			refused = append(refused, login)
+		}
+	}
+	return refused, nil
 }
 
 // UpdatePullRequest replaces the title and body of a pull request.

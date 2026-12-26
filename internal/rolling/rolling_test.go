@@ -2,6 +2,7 @@ package rolling
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -43,6 +44,9 @@ type fakeHost struct {
 	// tree is the SHA CreateTree answers with.
 	tree   string
 	writes []string
+	// refused and assignErr are what Assign answers with.
+	refused   []string
+	assignErr error
 }
 
 func (f *fakeHost) Branch(context.Context, string) (*github.Branch, error) {
@@ -89,6 +93,11 @@ func (f *fakeHost) OpenPullRequest(context.Context, string) (*github.PullRequest
 func (f *fakeHost) CreatePullRequest(_ context.Context, branch, base, title, _ string) (*github.PullRequest, error) {
 	f.writes = append(f.writes, fmt.Sprintf("open %q from %s into %s", title, branch, base))
 	return &github.PullRequest{Number: 12, URL: "https://example.com/12"}, nil
+}
+
+func (f *fakeHost) Assign(_ context.Context, number int, logins []string) ([]string, error) {
+	f.writes = append(f.writes, fmt.Sprintf("assign #%d to %s", number, strings.Join(logins, ",")))
+	return f.refused, f.assignErr
 }
 
 func (f *fakeHost) UpdatePullRequest(_ context.Context, number int, title, _ string) error {
@@ -505,5 +514,75 @@ func TestCompatibleBranch(t *testing.T) {
 		if got := CompatibleBranch(instance); got != want {
 			t.Errorf("CompatibleBranch(%+v) = %q, want %q", instance, got, want)
 		}
+	}
+}
+
+func TestApplyAssignsThePullRequestItOpens(t *testing.T) {
+	tests := []struct {
+		name        string
+		host        *fakeHost
+		assignees   []string
+		wantWrites  []string
+		wantWarning string
+	}{
+		{
+			name:       "opened",
+			host:       &fakeHost{tree: "t2"},
+			assignees:  []string{"ada", "grace"},
+			wantWrites: append(append([]string{}, rebuild...), `open "deps(go): bump go deps" from updater/go/compatible into main`, "assign #12 to ada,grace"),
+		},
+		{
+			name:       "no one to assign",
+			host:       &fakeHost{tree: "t2"},
+			wantWrites: append(append([]string{}, rebuild...), `open "deps(go): bump go deps" from updater/go/compatible into main`),
+		},
+		{
+			// Who is assigned to a pull request that is already open is up
+			// to the repository.
+			name:       "already open",
+			host:       &fakeHost{tree: "t2", branch: existing(), ahead: []github.Commit{byUpdater}, pr: openPR()},
+			assignees:  []string{"ada"},
+			wantWrites: rebuild,
+		},
+		{
+			name:        "an account GitHub does not assign",
+			host:        &fakeHost{tree: "t2", refused: []string{"grace"}},
+			assignees:   []string{"ada", "grace"},
+			wantWrites:  append(append([]string{}, rebuild...), `open "deps(go): bump go deps" from updater/go/compatible into main`, "assign #12 to ada,grace"),
+			wantWarning: "not assigned to grace: GitHub only assigns to accounts with access to the repository",
+		},
+		{
+			name:        "the assignment fails",
+			host:        &fakeHost{tree: "t2", assignErr: errors.New("assign pull request #12: boom")},
+			assignees:   []string{"ada"},
+			wantWrites:  append(append([]string{}, rebuild...), `open "deps(go): bump go deps" from updater/go/compatible into main`, "assign #12 to ada"),
+			wantWarning: "not assigned: assign pull request #12: boom",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &Sync{Host: tt.host, Base: "main", BaseSHA: "base", Assignees: tt.assignees}
+			got, err := s.Apply(context.Background(), proposal)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(tt.host.writes, tt.wantWrites) {
+				t.Errorf("writes = %q, want %q", tt.host.writes, tt.wantWrites)
+			}
+			if got.Warning != tt.wantWarning {
+				t.Errorf("warning = %q, want %q", got.Warning, tt.wantWarning)
+			}
+		})
+	}
+}
+
+func TestApplyDryRunAssignsNoOne(t *testing.T) {
+	host := &fakeHost{tree: "t2"}
+	s := &Sync{Host: host, Base: "main", BaseSHA: "base", DryRun: true, Assignees: []string{"ada"}}
+	if _, err := s.Apply(context.Background(), proposal); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.writes) != 0 {
+		t.Errorf("dry run wrote %q", host.writes)
 	}
 }

@@ -59,6 +59,10 @@ like those of any other workflow. An existing file is only replaced with
 The GitHub App credentials are read from two variables and a secret of the
 repository or of its organization, whose names can be set with flags.
 
+The pull requests updater opens are assigned to the accounts listed in one
+more variable, UPDATER_ASSIGNEES unless --assignees-var names another. No
+one is assigned while that variable is not set.
+
 With --discord-webhook-secret, the workflow also announces on Discord the
 pull requests a run opened and the failure of a run, with the latest release
 of bombfork/notifier. The secret named holds the URL of the Discord webhook.
@@ -113,9 +117,12 @@ the pull requests from being opened.`,
 			_, err = fmt.Fprintf(cmd.OutOrStdout(),
 				"wrote %s, running updater %s\n"+
 					"it expects the GitHub App credentials in:\n"+
-					"  variable %s\n  variable %s\n  secret   %s\n",
+					"  variable %s\n  variable %s\n  secret   %s\n"+
+					"it assigns the pull requests it opens to the logins in, when set:\n"+
+					"  variable %s\n",
 				workflow.Path, options.Updater.Tag,
-				options.AppIDVar, options.AppInstallationIDVar, options.AppPrivateKeySecret)
+				options.AppIDVar, options.AppInstallationIDVar, options.AppPrivateKeySecret,
+				options.AssigneesVar)
 			if err != nil || options.Notifier == nil {
 				return err
 			}
@@ -133,6 +140,7 @@ the pull requests from being opened.`,
 	flags.StringVar(&options.AppIDVar, "app-id-var", "UPDATER_APP_ID", "Variable holding the GitHub App ID")
 	flags.StringVar(&options.AppInstallationIDVar, "app-installation-id-var", "UPDATER_APP_INSTALLATION_ID", "Variable holding the GitHub App installation ID")
 	flags.StringVar(&options.AppPrivateKeySecret, "app-private-key-secret", "UPDATER_APP_PRIVATE_KEY", "Secret holding the GitHub App private key")
+	flags.StringVar(&options.AssigneesVar, "assignees-var", "UPDATER_ASSIGNEES", "Variable holding the GitHub logins to assign the pull requests opened to, separated by commas")
 	flags.StringVar(&discordWebhookSecret, "discord-webhook-secret", "", "Secret holding the URL of a Discord webhook: announce there the pull requests opened and the failures")
 	return cmd
 }

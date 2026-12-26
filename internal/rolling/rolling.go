@@ -23,6 +23,7 @@ type Host interface {
 	DeleteBranch(ctx context.Context, branch string) error
 	OpenPullRequest(ctx context.Context, branch string) (*github.PullRequest, error)
 	CreatePullRequest(ctx context.Context, branch, base, title, body string) (*github.PullRequest, error)
+	Assign(ctx context.Context, number int, logins []string) ([]string, error)
 	UpdatePullRequest(ctx context.Context, number int, title, body string) error
 	ClosePullRequest(ctx context.Context, number int) error
 	Comments(ctx context.Context, number int) ([]string, error)
@@ -75,6 +76,8 @@ type Outcome struct {
 	// Number and URL identify the pull request, when there is one.
 	Number int
 	URL    string
+	// Warning tells what went wrong next to the action, without undoing it.
+	Warning string
 }
 
 // Sync applies proposals to a repository.
@@ -86,6 +89,9 @@ type Sync struct {
 	BaseSHA string
 	// DryRun reads the repository but changes nothing.
 	DryRun bool
+	// Assignees are the logins a pull request is assigned to when it is
+	// opened.
+	Assignees []string
 }
 
 const footer = "\n---\n\n" +
@@ -261,6 +267,7 @@ func (s *Sync) propose(ctx context.Context, outcome Outcome, p Proposal, ahead *
 			return outcome, err
 		}
 		outcome.Number, outcome.URL = created.Number, created.URL
+		outcome.Warning = s.assign(ctx, created.Number)
 		return outcome, nil
 	}
 
@@ -277,6 +284,24 @@ func (s *Sync) propose(ctx context.Context, outcome Outcome, p Proposal, ahead *
 		}
 	}
 	return outcome, nil
+}
+
+// assign assigns a pull request that was just opened, and returns what to
+// report when it could not. The pull request is open either way: failing
+// here would stop the run for the instances that come next, and the next
+// run would find the pull request there and not come back to it.
+func (s *Sync) assign(ctx context.Context, number int) string {
+	if len(s.Assignees) == 0 {
+		return ""
+	}
+	refused, err := s.Host.Assign(ctx, number, s.Assignees)
+	switch {
+	case err != nil:
+		return "not assigned: " + err.Error()
+	case len(refused) > 0:
+		return "not assigned to " + strings.Join(refused, ", ") + ": GitHub only assigns to accounts with access to the repository"
+	}
+	return ""
 }
 
 // pullRequestText derives the title and description of a pull request from
