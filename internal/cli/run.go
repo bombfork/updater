@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/bombfork/gh-token-go/ghtoken"
@@ -92,6 +93,7 @@ func githubToken(dryRun bool) (string, error) {
 
 func newRunCommand() *cobra.Command {
 	var dryRun bool
+	var assignees []string
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "Update dependencies and maintain the pull requests",
@@ -112,6 +114,11 @@ Commits are created through the GitHub API as a GitHub App, which GitHub
 signs. The credentials come from GH_TKN_APP_ID, GH_TKN_APP_INST_ID and
 GH_TKN_APP_PRIVATE_KEY.
 
+With --assignees, a pull request is assigned to the given accounts when it
+is opened, and only then: who is assigned afterwards is left to the
+repository. An account GitHub does not assign, for lack of access to the
+repository, is reported and does not fail the run.
+
 The working tree must be clean. It is used to apply the updates and is put
 back to the checked out commit afterwards.
 
@@ -128,6 +135,7 @@ the repository is enough (GH_TOKEN, for instance from "gh auth token").`,
 			if err != nil {
 				return err
 			}
+			env.Sync.Assignees = logins(assignees)
 			clean, err := env.Worktree.Clean(ctx)
 			if err != nil {
 				return err
@@ -208,7 +216,23 @@ the repository is enough (GH_TOKEN, for instance from "gh auth token").`,
 		},
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show what would be done without writing to GitHub")
+	cmd.Flags().StringSliceVar(&assignees, "assignees", nil, "GitHub logins to assign the pull requests opened to, separated by commas")
 	return cmd
+}
+
+// logins cleans a list of GitHub logins as people write them: with spaces
+// around, a leading @, or empty when it comes from a variable that is not
+// set.
+func logins(values []string) []string {
+	var out []string
+	for _, value := range values {
+		for _, login := range strings.Fields(value) {
+			if login = strings.TrimPrefix(login, "@"); login != "" && !slices.Contains(out, login) {
+				out = append(out, login)
+			}
+		}
+	}
+	return out
 }
 
 // describe is the line reported for one instance, or for one major update of
@@ -261,6 +285,9 @@ func describe(o rolling.InstanceOutcome, dryRun bool) string {
 	}
 	if o.URL != "" {
 		line += "\n    " + o.URL
+	}
+	if o.Warning != "" {
+		line += "\n    warning: " + o.Warning
 	}
 	return "==> " + line
 }
