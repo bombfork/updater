@@ -75,6 +75,30 @@ Indirect:
 - old-crate 0.2.0 (removed)
 `,
 		},
+		{
+			name:     "only what the CI uses",
+			instance: packager.Instance{Packager: "actions", Dir: "."},
+			changes: []packager.Change{
+				{Name: "actions/checkout", From: "v7 1111111", To: "v7 2222222", CI: true},
+			},
+			want: `ci(actions): bump actions deps
+
+- actions/checkout v7 1111111 -> v7 2222222
+`,
+		},
+		{
+			name:     "what the CI uses and what ships",
+			instance: packager.Instance{Packager: "actions", Dir: "."},
+			changes: []packager.Change{
+				{Name: "actions/cache", From: "v5 1111111", To: "v5 2222222"},
+				{Name: "actions/checkout", From: "v7 1111111", To: "v7 2222222", CI: true},
+			},
+			want: `deps(actions): bump actions deps
+
+- actions/cache v5 1111111 -> v5 2222222
+- actions/checkout v7 1111111 -> v7 2222222
+`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -82,5 +106,16 @@ Indirect:
 				t.Errorf("CompatibleMessage() =\n%s\nwant\n%s", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestMajorMessageOfWhatOnlyTheCIUses(t *testing.T) {
+	instance := packager.Instance{Packager: "actions", Dir: "."}
+	major := packager.Major{Dependency: "actions/checkout", From: "v6", To: "v7"}
+	changes := []packager.Change{{Name: "actions/checkout", From: "v6 1111111", To: "v7 2222222", CI: true}}
+
+	want := "ci(actions): bump actions/checkout to v7\n\n- actions/checkout v6 1111111 -> v7 2222222\n"
+	if got := MajorMessage(instance, major, changes); got != want {
+		t.Errorf("MajorMessage() =\n%s\nwant\n%s", got, want)
 	}
 }
