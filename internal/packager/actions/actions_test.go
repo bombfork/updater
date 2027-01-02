@@ -146,14 +146,15 @@ func TestSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := packager.Snapshot{
+		// Pinned by the action the repository ships.
 		{Name: "actions/cache", Version: "v5 1111111"},
 		// v5 in one step, a commit of v6 in another: the same action at
 		// two versions in one file keeps the last one read.
-		{Name: "actions/checkout", Version: "v5"},
-		{Name: "appleboy/discord-action", Version: "v1.2.0"},
-		{Name: "bombfork/updater", Version: "v0.4.0 1111111"},
-		{Name: "example/current", Version: "v2.0.0"},
-		{Name: "jdx/mise-action", Version: "v5.6.2 1111111"},
+		{Name: "actions/checkout", Version: "v5", CI: true},
+		{Name: "appleboy/discord-action", Version: "v1.2.0", CI: true},
+		{Name: "bombfork/updater", Version: "v0.4.0 1111111", CI: true},
+		{Name: "example/current", Version: "v2.0.0", CI: true},
+		{Name: "jdx/mise-action", Version: "v5.6.2 1111111", CI: true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Snapshot() =\n%+v\nwant\n%+v", got, want)
@@ -171,8 +172,39 @@ func TestSnapshotTellsFilesApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := packager.Snapshot{
-		{Name: "actions/checkout (a.yml)", Version: "v6 1111111"},
-		{Name: "actions/checkout (b.yml)", Version: "v6 2222222"},
+		{Name: "actions/checkout (a.yml)", Version: "v6 1111111", CI: true},
+		{Name: "actions/checkout (b.yml)", Version: "v6 2222222", CI: true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Snapshot() = %+v, want %+v", got, want)
+	}
+}
+
+func TestSnapshotOfAnActionPinnedInsideAndOutsideCI(t *testing.T) {
+	const step = "steps:\n  - uses: actions/cache@"
+	p, _ := newPackager()
+
+	// The same version everywhere is one dependency, which ships.
+	root := t.TempDir()
+	write(t, root, ".github/workflows/ci.yml", step+shaOld+" # v5\n")
+	write(t, root, "action.yml", step+shaOld+" # v5\n")
+	got, err := p.Snapshot(context.Background(), root, instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := packager.Snapshot{{Name: "actions/cache", Version: "v5 1111111"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Snapshot() = %+v, want %+v", got, want)
+	}
+
+	write(t, root, ".github/workflows/ci.yml", step+shaNew+" # v5\n")
+	got, err = p.Snapshot(context.Background(), root, instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = packager.Snapshot{
+		{Name: "actions/cache (action.yml)", Version: "v5 1111111"},
+		{Name: "actions/cache (ci.yml)", Version: "v5 2222222", CI: true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Snapshot() = %+v, want %+v", got, want)

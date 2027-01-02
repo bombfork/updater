@@ -39,6 +39,10 @@ type Dependency struct {
 	// requires, as opposed to a package: the go line of a go.mod file. A
 	// change there affects everyone who uses the instance.
 	Platform bool
+	// CI is true for a dependency that only the CI of the repository uses,
+	// such as an action pinned in its workflows. Nothing the repository
+	// ships depends on it.
+	CI bool
 }
 
 // Snapshot is the dependency set of an instance at one point in time.
@@ -53,6 +57,7 @@ type Change struct {
 	To       string
 	Indirect bool
 	Platform bool
+	CI       bool
 }
 
 // Packager drives one dependency manager. Paths are absolute: root is the
@@ -109,14 +114,14 @@ func Diff(before, after Snapshot) []Change {
 		prev, existed := old[d.Name]
 		switch {
 		case !existed:
-			changes = append(changes, Change{Name: d.Name, To: d.Version, Indirect: d.Indirect, Platform: d.Platform})
+			changes = append(changes, Change{Name: d.Name, To: d.Version, Indirect: d.Indirect, Platform: d.Platform, CI: d.CI})
 		case prev.Version != d.Version:
-			changes = append(changes, Change{Name: d.Name, From: prev.Version, To: d.Version, Indirect: d.Indirect, Platform: d.Platform})
+			changes = append(changes, Change{Name: d.Name, From: prev.Version, To: d.Version, Indirect: d.Indirect, Platform: d.Platform, CI: d.CI})
 		}
 	}
 	for _, d := range before {
 		if !seen[d.Name] {
-			changes = append(changes, Change{Name: d.Name, From: d.Version, Indirect: d.Indirect, Platform: d.Platform})
+			changes = append(changes, Change{Name: d.Name, From: d.Version, Indirect: d.Indirect, Platform: d.Platform, CI: d.CI})
 		}
 	}
 

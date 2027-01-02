@@ -66,6 +66,10 @@ var patterns = []string{
 	"action.yaml",
 }
 
+// ciDir holds what only the CI of the repository uses. The other files that
+// reference actions are composite actions, which the repository ships.
+const ciDir = ".github/"
+
 // generatedMarker is found at the top of files written by a tool, such as
 // the workflow of releaser. Their pins belong to that tool.
 const generatedMarker = "Do not edit by hand"
@@ -183,7 +187,7 @@ func (*Packager) Detect(root string) ([]packager.Instance, error) {
 
 // Snapshot implements packager.Packager. An action pinned to the same
 // version everywhere is one dependency; when files disagree, each file has
-// its own.
+// its own. A dependency is a CI one when no file outside ciDir pins it.
 func (*Packager) Snapshot(_ context.Context, root string, instance packager.Instance) (packager.Snapshot, error) {
 	found, err := files(root)
 	if err != nil {
@@ -208,18 +212,20 @@ func (*Packager) Snapshot(_ context.Context, root string, instance packager.Inst
 	var snapshot packager.Snapshot
 	for action, byFile := range versions {
 		distinct := map[string]bool{}
-		for _, v := range byFile {
+		ci := true
+		for file, v := range byFile {
 			distinct[v] = true
+			ci = ci && strings.HasPrefix(file, ciDir)
 		}
 		if len(distinct) == 1 {
 			for v := range distinct {
-				snapshot = append(snapshot, packager.Dependency{Name: action, Version: v})
+				snapshot = append(snapshot, packager.Dependency{Name: action, Version: v, CI: ci})
 			}
 			continue
 		}
 		for file, v := range byFile {
 			name := fmt.Sprintf("%s (%s)", action, filepath.Base(file))
-			snapshot = append(snapshot, packager.Dependency{Name: name, Version: v})
+			snapshot = append(snapshot, packager.Dependency{Name: name, Version: v, CI: strings.HasPrefix(file, ciDir)})
 		}
 	}
 	sort.Slice(snapshot, func(i, j int) bool { return snapshot[i].Name < snapshot[j].Name })

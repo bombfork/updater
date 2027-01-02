@@ -71,6 +71,29 @@ func TestDiffPutsPlatformFirst(t *testing.T) {
 	}
 }
 
+func TestDiffTellsWhatOnlyTheCIUses(t *testing.T) {
+	before := Snapshot{
+		{Name: "example/moved", Version: "v1", CI: true},
+		{Name: "example/removed", Version: "v1", CI: true},
+		{Name: "example/shipped", Version: "v1"},
+	}
+	after := Snapshot{
+		{Name: "example/added", Version: "v1", CI: true},
+		{Name: "example/moved", Version: "v2", CI: true},
+		{Name: "example/shipped", Version: "v2"},
+	}
+
+	want := []Change{
+		{Name: "example/added", To: "v1", CI: true},
+		{Name: "example/moved", From: "v1", To: "v2", CI: true},
+		{Name: "example/removed", From: "v1", CI: true},
+		{Name: "example/shipped", From: "v1", To: "v2"},
+	}
+	if got := Diff(before, after); !reflect.DeepEqual(got, want) {
+		t.Errorf("Diff() =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
 func TestDiffNoChange(t *testing.T) {
 	snapshot := Snapshot{{Name: "example.com/a", Version: "v1.0.0"}}
 	if got := Diff(snapshot, snapshot); len(got) != 0 {

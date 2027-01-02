@@ -2,8 +2,9 @@
 
 ## Decision
 
-Dependency updates are committed with the `deps` type, one commit per
-packager instance (see 0003). The scope names the instance:
+Dependency updates are committed with the `deps` type, or `ci` when they
+only concern the CI of the repository, one commit per packager instance
+(see 0003). The scope names the instance:
 `<packager>/<workspace>`.
 
 ```
@@ -34,7 +35,31 @@ deps(go/tools): bump github.com/google/go-github to v93
 In Go the old and the new major are two modules, hence a removal and an
 addition.
 
-## Scope
+## Type
+
+The type is `deps`, or `ci` when only the CI of the repository uses
+everything that changed:
+
+- an action pinned in files under `.github/` only; one pinned in an
+  `action.yml` at the root is part of what the repository ships, and makes
+  the whole commit `deps`;
+- a workflow written by a generator.
+
+```
+ci(actions): bump actions deps
+
+- actions/checkout v7.0.0 1111111 -> v7.1.0 2222222
+```
+
+With `deps` for these, consumers that release on `deps` published versions
+in which nothing had changed for their users. For bombfork's own tools,
+which run in each other's workflows, each of those releases caused the next
+ones.
+
+The packager says it, dependency by dependency, in its snapshot (`CI`). A
+repository that ships reusable workflows, or actions under
+`.github/actions`, does not get a release for the pins inside them.
+
 
 - The first segment is the packager, the rest is the workspace:
   `deps(go/tools/gen)` is the Go module in `tools/gen`.

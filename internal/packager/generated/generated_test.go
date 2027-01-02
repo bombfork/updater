@@ -101,7 +101,7 @@ func TestSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := packager.Snapshot{{Name: "bombfork/releaser", Version: "v0.9.0"}}
+	want := packager.Snapshot{{Name: "bombfork/releaser", Version: "v0.9.0", CI: true}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Snapshot() = %+v, want %+v", got, want)
 	}
