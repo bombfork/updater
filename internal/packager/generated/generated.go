@@ -156,7 +156,7 @@ func (p *Packager) Snapshot(_ context.Context, root string, instance packager.In
 	if len(found) == 0 {
 		return nil, nil
 	}
-	return packager.Snapshot{{Name: p.Generator.Action, Version: oldest(found)}}, nil
+	return packager.Snapshot{{Name: p.Generator.Action, Version: oldest(found), CI: true}}, nil
 }
 
 // UpdateCompatible implements packager.Packager. When the generator has a

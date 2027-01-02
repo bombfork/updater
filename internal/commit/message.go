@@ -8,8 +8,23 @@ import (
 	"github.com/bombfork/updater/internal/packager"
 )
 
-// Type is the Conventional Commits type of dependency updates.
-const Type = "deps"
+// The Conventional Commits types of dependency updates: Type in general, and
+// CIType when only the CI of the repository uses what was updated, which is
+// no reason to release it.
+const (
+	Type   = "deps"
+	CIType = "ci"
+)
+
+// typeOf returns the commit type for changes.
+func typeOf(changes []packager.Change) string {
+	for _, c := range changes {
+		if !c.CI {
+			return Type
+		}
+	}
+	return CIType
+}
 
 // CompatibleMessage is the commit message for the compatible updates of one
 // instance: a generic subject, then what changed, direct dependencies first
@@ -26,7 +41,7 @@ func CompatibleMessage(instance packager.Instance, changes []packager.Change) st
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s(%s): bump %s deps\n", Type, instance.Scope(), instance.Packager)
+	fmt.Fprintf(&b, "%s(%s): bump %s deps\n", typeOf(changes), instance.Scope(), instance.Packager)
 	if len(direct) > 0 {
 		b.WriteString("\n")
 		writeChanges(&b, direct)
@@ -52,7 +67,7 @@ func MajorMessage(instance packager.Instance, major packager.Major, changes []pa
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s(%s): bump %s to %s\n", Type, instance.Scope(), major.Dependency, major.To)
+	fmt.Fprintf(&b, "%s(%s): bump %s to %s\n", typeOf(changes), instance.Scope(), major.Dependency, major.To)
 	if len(direct) > 0 {
 		b.WriteString("\n")
 		writeChanges(&b, direct)
